@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
-import { merchantNode, UDT_TYPE_SCRIPT, FIBER_CURRENCY } from "../fiber/nodes.js";
+import {
+  merchantNode,
+  UDT_TYPE_SCRIPT,
+  FIBER_CURRENCY,
+} from "../fiber/nodes.js";
 import { PaymentsStore } from "../db/payments.js";
 import { initializePaystackTransaction } from "../providers/paystack.js";
 import { createStripePaymentIntent } from "../providers/stripe.js";
@@ -64,6 +68,17 @@ checkoutRoute.post("/v1/checkout", async (c) => {
       createdAt: now,
       updatedAt: now,
     });
+
+    if (body.provider === "ckb") {
+      // No fiat leg: the buyer pays the invoice from their own Fiber wallet.
+      // GET /v1/payments/:id checks the invoice and marks the payment settled.
+      return c.json({
+        paymentId: payment.id,
+        invoiceAddress: payment.invoiceAddress,
+        ckb: quote.ckb,
+        provider: "ckb" as const,
+      });
+    }
 
     if (body.provider === "paystack") {
       const tx = await initializePaystackTransaction({
@@ -132,8 +147,31 @@ checkoutRoute.get("/v1/quote", async (c) => {
   }
 });
 
-checkoutRoute.get("/v1/payments/:id", (c) => {
-  const payment = PaymentsStore.get(c.req.param("id"));
+checkoutRoute.get("/v1/payments/:id", async (c) => {
+  let payment = PaymentsStore.get(c.req.param("id"));
   if (!payment) return c.json({ error: "not_found" }, 404);
+
+  // CKB-direct payments have no webhook, so check the merchant's invoice here.
+  if (payment.provider === "ckb" && payment.status === "PENDING_FIAT") {
+    try {
+      const invoice = await merchantNode.getInvoice(payment.invoicePaymentHash);
+      if (invoice.status === "Paid") {
+        payment =
+          PaymentsStore.transition(payment.id, ["PENDING_FIAT"], "SETTLED") ??
+          payment;
+      } else if (
+        invoice.status === "Expired" ||
+        invoice.status === "Cancelled"
+      ) {
+        payment =
+          PaymentsStore.transition(payment.id, ["PENDING_FIAT"], "EXPIRED") ??
+          payment;
+      }
+    } catch (err) {
+      // Node unreachable: return the stored status rather than failing the page.
+      console.error("ckb invoice check failed:", err);
+    }
+  }
+
   return c.json(payment);
 });

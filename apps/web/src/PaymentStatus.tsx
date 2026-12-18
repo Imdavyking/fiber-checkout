@@ -8,7 +8,7 @@ interface Payment extends BasePayment {
   localCurrency?: "NGN" | "USD";
   localAmount?: number; // kobo (NGN) or cents (USD)
   invoiceAddress?: string;
-  provider?: "paystack" | "stripe";
+  provider?: "paystack" | "stripe" | "ckb";
   providerReference?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -127,7 +127,13 @@ function Row({
   );
 }
 
-export function PaymentStatus({ paymentId }: { paymentId: string }) {
+export function PaymentStatus({
+  paymentId,
+  onReset,
+}: {
+  paymentId: string;
+  onReset?: () => void;
+}) {
   const [payment, setPayment] = useState<Payment | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,11 +185,19 @@ export function PaymentStatus({ paymentId }: { paymentId: string }) {
     );
   }
 
-  const copy = COPY[payment.status] ?? {
-    tone: "pending",
-    title: payment.status.replace(/_/g, " ").toLowerCase(),
-    body: "",
-  };
+  const isCkbPending =
+    payment.provider === "ckb" && payment.status === "PENDING_FIAT";
+  const copy = isCkbPending
+    ? {
+        tone: "pending",
+        title: "Waiting for your payment",
+        body: "Pay the invoice below from a Fiber wallet. This page updates when it's paid.",
+      }
+    : (COPY[payment.status] ?? {
+        tone: "pending",
+        title: payment.status.replace(/_/g, " ").toLowerCase(),
+        body: "",
+      });
   const done = PROGRESS[payment.status] ?? 0;
   const failed =
     payment.status === "SETTLEMENT_FAILED" || payment.status === "EXPIRED";
@@ -211,13 +225,15 @@ export function PaymentStatus({ paymentId }: { paymentId: string }) {
           </div>
           <div className="ps-amount-sub">
             {payment.merchantId ? `Paid to ${payment.merchantId}` : "Payment"}
-            {payment.provider
-              ? ` · via ${payment.provider === "paystack" ? "Paystack" : "Stripe"}`
-              : ""}
+            {payment.provider === "ckb"
+              ? " · via Fiber (CKB)"
+              : payment.provider
+                ? ` · via ${payment.provider === "paystack" ? "Paystack" : "Stripe"}`
+                : ""}
           </div>
         </section>
 
-        {!failed && (
+        {!failed && payment.provider !== "ckb" && (
           <ol className="ps-steps" aria-label="Payment progress">
             {STEPS.map((step, i) => {
               const state =
@@ -255,6 +271,33 @@ export function PaymentStatus({ paymentId }: { paymentId: string }) {
             </Row>
           )}
         </dl>
+
+        {isCkbPending && payment.invoiceAddress && (
+          <section className="px-6 pb-6">
+            <p className="mb-2 text-sm text-gray-500">
+              Copy this invoice into your Fiber wallet. It expires in 15
+              minutes.
+            </p>
+            <div className="break-all rounded-lg border border-gray-300 bg-gray-50 p-3 font-mono text-xs text-gray-900">
+              {payment.invoiceAddress}
+            </div>
+            <div className="mt-2 text-right">
+              <CopyButton value={payment.invoiceAddress} />
+            </div>
+          </section>
+        )}
+
+        {!isLive && onReset && (
+          <div className="px-6 pb-6">
+            <button
+              type="button"
+              onClick={onReset}
+              className="w-full cursor-pointer rounded-lg bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              Start a new payment
+            </button>
+          </div>
+        )}
 
         {payment.settlementError && (
           <details className="ps-tech">

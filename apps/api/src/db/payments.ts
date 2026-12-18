@@ -17,7 +17,13 @@
  * API instance.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+} from "node:fs";
 import { dirname } from "node:path";
 
 export type PaymentStatus =
@@ -36,7 +42,7 @@ export interface Payment {
   udtAmountBaseUnits: string; // stringified bigint, stablecoin base units quoted to the buyer
   invoiceAddress: string;
   invoicePaymentHash: string;
-  provider: "paystack" | "stripe";
+  provider: "paystack" | "stripe" | "ckb"; // "ckb": the buyer pays the Fiber invoice from their own wallet
   providerReference?: string; // Paystack reference / Stripe PaymentIntent id
   status: PaymentStatus;
   settlementPaymentHash?: string; // the treasury node's own send_payment hash
@@ -73,7 +79,9 @@ export const PaymentsStore = {
   },
 
   findByInvoiceHash(paymentHash: string): Payment | undefined {
-    return Object.values(load()).find((p) => p.invoicePaymentHash === paymentHash);
+    return Object.values(load()).find(
+      (p) => p.invoicePaymentHash === paymentHash,
+    );
   },
 
   /**
@@ -87,7 +95,7 @@ export const PaymentsStore = {
     id: string,
     from: readonly PaymentStatus[],
     to: PaymentStatus,
-    patch: Partial<Omit<Payment, "id" | "status">> = {}
+    patch: Partial<Omit<Payment, "id" | "status">> = {},
   ): Payment | null {
     const data = load();
     const existing = data[id];
