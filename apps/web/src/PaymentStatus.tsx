@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getPayment, type PaymentStatus as BasePayment } from "./api";
+import { ApiError, getPayment, type PaymentStatus as BasePayment } from "./api";
 import "./PaymentStatus.css";
 
 /** Fields the API returns beyond the minimal shape in api.ts. */
@@ -166,6 +166,13 @@ export function PaymentStatus({
         if (FINAL.includes(p.status) || attempts++ > maxAttempts) return;
       } catch (err) {
         if (stopped) return;
+        // The API no longer knows this payment (for example its data was wiped
+        // by a redeploy), so a stored id can never recover. Clear it and send
+        // the buyer back to a fresh checkout instead of a dead-end error.
+        if (err instanceof ApiError && err.status === 404 && onReset) {
+          onReset();
+          return;
+        }
         setError(err instanceof Error ? err.message : String(err));
         return;
       }

@@ -28,12 +28,26 @@ export interface PaymentStatus {
 
 const API_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8787";
 
+/** An error response from the API, keeping the HTTP status so callers can react to it (e.g. 404). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function parseOrThrow<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = body.message ?? body.error ?? `HTTP ${res.status}`;
-    throw new Error(
+    throw new ApiError(
       typeof detail === "string" ? detail : JSON.stringify(detail),
+      res.status,
+      typeof body.error === "string" ? body.error : undefined,
     );
   }
   return body as T;
