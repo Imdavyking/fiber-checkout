@@ -1,4 +1,4 @@
-export type Provider = "paystack" | "stripe";
+export type Provider = "paystack" | "stripe" | "ckb";
 
 export interface CheckoutRequest {
   merchantId: string;

@@ -12,7 +12,7 @@ export interface CheckoutInput {
   email: string;
   localCurrency: "NGN" | "USD";
   localAmount: number; // kobo for NGN, cents for USD
-  provider: "paystack" | "stripe";
+  provider: "paystack" | "stripe" | "ckb";
   description?: string;
   callbackUrl?: string;
 }
@@ -57,12 +57,21 @@ export function parseCheckoutInput(body: unknown): Result<CheckoutInput> {
     );
   }
 
-  if (b.localCurrency === "NGN" || b.localCurrency === "USD") {
-    if (b.provider !== PROVIDER_FOR_CURRENCY[b.localCurrency]) {
-      errors.push(
-        `provider must be "${PROVIDER_FOR_CURRENCY[b.localCurrency]}" for ${b.localCurrency}`,
-      );
-    }
+  if (
+    b.provider !== "paystack" &&
+    b.provider !== "stripe" &&
+    b.provider !== "ckb"
+  ) {
+    errors.push('provider must be "paystack", "stripe" or "ckb"');
+  } else if (
+    b.provider !== "ckb" &&
+    (b.localCurrency === "NGN" || b.localCurrency === "USD") &&
+    b.provider !== PROVIDER_FOR_CURRENCY[b.localCurrency]
+  ) {
+    // Card and bank providers are fixed per currency. CKB works with either currency.
+    errors.push(
+      `provider must be "${PROVIDER_FOR_CURRENCY[b.localCurrency]}" for ${b.localCurrency}`,
+    );
   }
 
   if (

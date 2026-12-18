@@ -24,13 +24,15 @@ export function Checkout({
   );
   const [email, setEmail] = useState("");
   const [amountDisplay, setAmountDisplay] = useState(
-    currency === "NGN" ? "50" : "10",
+    currency === "NGN" ? "5000" : "10",
   );
   const [ckbEstimate, setCkbEstimate] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const provider: Provider = currency === "NGN" ? "paystack" : "stripe";
+  const [method, setMethod] = useState<"fiat" | "ckb">("fiat");
+  const provider: Provider =
+    method === "ckb" ? "ckb" : currency === "NGN" ? "paystack" : "stripe";
 
   function selectCurrency(next: "NGN" | "USD") {
     setCurrency(next);
@@ -56,6 +58,13 @@ export function Checkout({
       sessionStorage.setItem("paymentId", result.paymentId);
 
       setCkbEstimate(result.ckb);
+
+      if (result.provider === "ckb") {
+        // Buyer pays the invoice from their own Fiber wallet; the status page shows it.
+        onStarted(result.paymentId);
+        setLoading(false);
+        return;
+      }
 
       if (result.provider === "paystack") {
         onStarted(result.paymentId);
@@ -117,13 +126,28 @@ export function Checkout({
             className={`provider-btn ${currency === "NGN" ? "active" : ""}`}
             onClick={() => selectCurrency("NGN")}
           >
-            NGN · Paystack
+            NGN
           </button>
           <button
             className={`provider-btn ${currency === "USD" ? "active" : ""}`}
             onClick={() => selectCurrency("USD")}
           >
-            USD · Stripe
+            USD
+          </button>
+        </div>
+
+        <div className="provider-row">
+          <button
+            className={`provider-btn ${method === "fiat" ? "active" : ""}`}
+            onClick={() => setMethod("fiat")}
+          >
+            Card or bank
+          </button>
+          <button
+            className={`provider-btn ${method === "ckb" ? "active" : ""}`}
+            onClick={() => setMethod("ckb")}
+          >
+            Pay in CKB (Fiber wallet)
           </button>
         </div>
 
