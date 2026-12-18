@@ -69,7 +69,6 @@ transfer, in their own currency. The moment that payment clears, a
 platform-run **treasury node** pays the merchant's Fiber invoice directly
 over a pre-funded channel. The merchant sees CKB land in seconds.
 
-
 ## How it works
 
 ```
@@ -99,11 +98,19 @@ the instant fiat clears. The buyer interacts with neither directly.
 ### Optional: pay in CKB directly
 
 Buyers who already have a Fiber-capable wallet can skip the card or bank
-step and pay the merchant's invoice themselves. The checkout offers this as
-an alternative to card or bank, and card or bank stays the default. There is
-no treasury step in this path. The API checks the merchant's invoice when the
+step and pay the merchant's invoice themselves. On the checkout page, choose
+**CKB · Fiber** under "Pay with" (card or bank stays the default). The status
+page then shows the merchant's Fiber invoice to copy and pay. There is no
+treasury step in this path. The API checks the merchant's invoice when the
 status page polls, and marks the payment settled once the invoice is paid.
-Invoices expire after 15 minutes.
+Invoices expire after 15 minutes, and the status page keeps polling for about
+16 minutes for these payments.
+
+We tested this on the Fiber testnet by paying the merchant's invoice from the
+treasury node and confirming the checkout page marked it paid. The demo's
+nodes run locally and don't announce a public address, so a buyer's own node
+can't reach them yet. A real pilot would need a publicly reachable merchant
+node.
 
 This path reintroduces the wallet requirement that the card and bank path
 avoids, so it is an option for crypto-native buyers, not the main flow.
@@ -136,9 +143,15 @@ intermediary there.
 - Each merchant needs its own node and a funded channel to the treasury.
   Only one merchant is configured.
 - Payment data is stored in a JSON file, so it is single-process only.
-- The status page stops polling after about 2 minutes. A CKB-direct buyer
-  who pays after that needs to refresh the page.
-- The CKB-direct path has not been tested end to end against live nodes.
+- Card and bank payments poll the status page for about 2 minutes. CKB-direct
+  payments poll for about 16 minutes, just past the invoice's 15-minute life.
+  After that the page needs a refresh.
+- The CKB-direct path has been tested only by paying from our own treasury
+  node, not from an external buyer wallet. We have not tested whether an
+  outside Fiber node can route a payment to the demo merchant node.
+- Settlement also fails if the treasury's channel to the merchant doesn't have
+  enough outbound CKB for the amount, so demo amounts are limited by that
+  channel's balance.
 
 ## Market research and product-market fit
 
