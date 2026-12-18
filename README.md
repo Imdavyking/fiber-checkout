@@ -18,8 +18,8 @@ API running to complete a payment, so the video shows the full Fiber flow.
 
 ## Team
 
-- **Team name:** [fill in]
-- **Members:** David (Alxion), developer [add other members if any]
+- **Team name:** [Xavier]
+- **Members:** David (Davyking)
 
 ## The problem
 
