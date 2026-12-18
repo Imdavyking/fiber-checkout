@@ -24,7 +24,7 @@ export function Checkout({
   );
   const [email, setEmail] = useState("");
   const [amountDisplay, setAmountDisplay] = useState(
-    currency === "NGN" ? "5000" : "10",
+    currency === "NGN" ? "50" : "10",
   );
   const [ckbEstimate, setCkbEstimate] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -71,64 +71,74 @@ export function Checkout({
   }
 
   return (
-    <div className="card">
-      <h1>Checkout</h1>
-      <p className="subtitle">
-        Pay with card or bank, settled to the merchant on Fiber.
-      </p>
+    <div
+      style={{
+        display: "flex",
+        minHeight: "100vh",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <div className="card">
+        <h1>Checkout</h1>
+        <p className="subtitle">
+          Pay with card or bank, settled to the merchant on Fiber.
+        </p>
 
-      <p className="price">
-        {currency === "NGN" ? "₦" : "$"}
-        {amountDisplay}
-      </p>
-      <p className="price-sub">
-        {ckbEstimate !== null
-          ? `Merchant receives about ${ckbEstimate.toFixed(2)} CKB over Fiber.`
-          : "Merchant receives CKB instantly over Fiber."}
-      </p>
+        <p className="price">
+          {currency === "NGN" ? "₦" : "$"}
+          {amountDisplay}
+        </p>
+        <p className="price-sub">
+          {ckbEstimate !== null
+            ? `Merchant receives about ${ckbEstimate.toFixed(2)} CKB over Fiber.`
+            : "Merchant receives CKB instantly over Fiber."}
+        </p>
 
-      <label>Email</label>
-      <input
-        type="email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="you@example.com"
-      />
+        <label>Email</label>
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+        />
 
-      <label>Amount ({currency})</label>
-      <input
-        type="number"
-        min={currency === "NGN" ? 100 : 1}
-        value={amountDisplay}
-        onChange={(e) => setAmountDisplay(e.target.value)}
-      />
+        <label>Amount ({currency})</label>
+        <input
+          type="number"
+          min={currency === "NGN" ? 100 : 1}
+          value={amountDisplay}
+          onChange={(e) => setAmountDisplay(e.target.value)}
+        />
 
-      <div className="provider-row">
+        <div className="provider-row">
+          <button
+            className={`provider-btn ${currency === "NGN" ? "active" : ""}`}
+            onClick={() => selectCurrency("NGN")}
+          >
+            NGN · Paystack
+          </button>
+          <button
+            className={`provider-btn ${currency === "USD" ? "active" : ""}`}
+            onClick={() => selectCurrency("USD")}
+          >
+            USD · Stripe
+          </button>
+        </div>
+
         <button
-          className={`provider-btn ${currency === "NGN" ? "active" : ""}`}
-          onClick={() => selectCurrency("NGN")}
+          className="primary"
+          disabled={loading || !email}
+          onClick={handlePay}
         >
-          NGN · Paystack
+          {loading
+            ? "Starting payment…"
+            : `Pay ${currency === "NGN" ? "₦" : "$"}${amountDisplay}`}
         </button>
-        <button
-          className={`provider-btn ${currency === "USD" ? "active" : ""}`}
-          onClick={() => selectCurrency("USD")}
-        >
-          USD · Stripe
-        </button>
+
+        {error && <p className="error">{error}</p>}
       </div>
-
-      <button
-        className="primary"
-        disabled={loading || !email}
-        onClick={handlePay}
-      >
-        {loading
-          ? "Starting payment…"
-          : `Pay ${currency === "NGN" ? "₦" : "$"}${amountDisplay}`}
-      </button>
-
-      {error && <p className="error">{error}</p>}
     </div>
   );
 }

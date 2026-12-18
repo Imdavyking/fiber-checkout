@@ -1,0 +1,305 @@
+/* Payment status page. Classes are prefixed "ps-" to avoid clashing with styles.css. */
+
+:root {
+  --ps-bg: #f5f6f8;
+  --ps-surface: #ffffff;
+  --ps-text: #14161a;
+  --ps-muted: #6b7280;
+  --ps-border: #e5e7eb;
+  --ps-accent: #2563eb;
+  --ps-success: #15803d;
+  --ps-success-bg: #dcfce7;
+  --ps-failed: #b45309;
+  --ps-failed-bg: #fef3c7;
+  --ps-pending-bg: #e0e7ff;
+  --ps-pending: #3730a3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ps-bg: #0f1115;
+    --ps-surface: #181b21;
+    --ps-text: #f3f4f6;
+    --ps-muted: #9ca3af;
+    --ps-border: #2a2f38;
+    --ps-accent: #60a5fa;
+    --ps-success: #4ade80;
+    --ps-success-bg: #14532d;
+    --ps-failed: #fbbf24;
+    --ps-failed-bg: #451a03;
+    --ps-pending-bg: #1e1b4b;
+    --ps-pending: #a5b4fc;
+  }
+}
+
+:root[data-theme="dark"] {
+  --ps-bg: #0f1115;
+  --ps-surface: #181b21;
+  --ps-text: #f3f4f6;
+  --ps-muted: #9ca3af;
+  --ps-border: #2a2f38;
+  --ps-accent: #60a5fa;
+  --ps-success: #4ade80;
+  --ps-success-bg: #14532d;
+  --ps-failed: #fbbf24;
+  --ps-failed-bg: #451a03;
+  --ps-pending-bg: #1e1b4b;
+  --ps-pending: #a5b4fc;
+}
+
+body {
+  background: var(--ps-bg);
+}
+
+.ps-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px 16px;
+  box-sizing: border-box;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  color: var(--ps-text);
+}
+
+.ps-card {
+  width: 100%;
+  max-width: 480px;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 16px;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 8px 24px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+
+.ps-loading {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--ps-muted);
+}
+
+/* Status banner */
+.ps-banner {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 20px 24px;
+}
+.ps-banner h1 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.ps-banner p {
+  margin: 0;
+  color: var(--ps-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ps-pending,
+.ps-progress {
+  background: var(--ps-pending-bg);
+}
+.ps-pending h1,
+.ps-progress h1 {
+  color: var(--ps-pending);
+}
+.ps-success {
+  background: var(--ps-success-bg);
+}
+.ps-success h1 {
+  color: var(--ps-success);
+}
+.ps-failed {
+  background: var(--ps-failed-bg);
+}
+.ps-failed h1 {
+  color: var(--ps-failed);
+}
+
+.ps-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: var(--ps-surface);
+  color: var(--ps-text);
+}
+.ps-success .ps-icon {
+  color: var(--ps-success);
+}
+.ps-failed .ps-icon {
+  color: var(--ps-failed);
+}
+
+/* Spinner */
+.ps-spinner {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ps-spin 0.8s linear infinite;
+}
+@keyframes ps-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Amount */
+.ps-amount {
+  padding: 24px;
+  text-align: center;
+  border-bottom: 1px solid var(--ps-border);
+}
+.ps-amount-main {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.ps-amount-sub {
+  margin-top: 6px;
+  color: var(--ps-muted);
+  font-size: 14px;
+}
+
+/* Progress steps */
+.ps-steps {
+  list-style: none;
+  margin: 0;
+  padding: 20px 24px;
+  display: grid;
+  gap: 14px;
+  border-bottom: 1px solid var(--ps-border);
+}
+.ps-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  color: var(--ps-muted);
+}
+.ps-dot {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1.5px solid var(--ps-border);
+}
+.ps-step-done {
+  color: var(--ps-text);
+}
+.ps-step-done .ps-dot {
+  background: var(--ps-success);
+  border-color: var(--ps-success);
+  color: #fff;
+}
+.ps-step-current {
+  color: var(--ps-text);
+  font-weight: 600;
+}
+.ps-step-current .ps-dot {
+  border-color: var(--ps-accent);
+  color: var(--ps-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ps-accent) 18%, transparent);
+}
+
+/* Details */
+.ps-details {
+  margin: 0;
+  padding: 8px 24px;
+}
+.ps-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ps-border);
+  font-size: 14px;
+}
+.ps-row:last-child {
+  border-bottom: none;
+}
+.ps-row dt {
+  color: var(--ps-muted);
+}
+.ps-row dd {
+  margin: 0;
+  text-align: right;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+.ps-row code {
+  font-size: 13px;
+  text-transform: none;
+}
+
+.ps-copy {
+  margin-left: 6px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ps-accent);
+  background: transparent;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ps-copy:hover {
+  border-color: var(--ps-accent);
+}
+
+/* Technical details (hidden by default) */
+.ps-tech {
+  margin: 0 24px 20px;
+  font-size: 13px;
+  color: var(--ps-muted);
+}
+.ps-tech summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.ps-tech pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--ps-bg);
+  border: 1px solid var(--ps-border);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .ps-shell {
+    padding: 16px;
+  }
+  .ps-amount-main {
+    font-size: 30px;
+  }
+  .ps-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ps-row dd {
+    text-align: left;
+  }
+}
