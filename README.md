@@ -129,11 +129,6 @@ asset instead of CKB, which removes most of the price risk. This needs:
 - a conversion step that prices the local amount in the stablecoin
 - a check of the treasury's stablecoin liquidity before the payment is sent
 
-**Later: merchant cash-out.** Getting a merchant from CKB or a stablecoin into
-local currency is not built yet. It depends on a local off-ramp in each
-country and on regulatory review of the platform acting as a payment or FX
-intermediary there.
-
 **Known limitations today:**
 
 - Settlement fails if the treasury has no liquidity in the invoiced asset,
