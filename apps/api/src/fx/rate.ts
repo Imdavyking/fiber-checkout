@@ -30,8 +30,14 @@ async function cached<T>(
   return p;
 }
 
-async function fetchJson(url: string): Promise<any> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+async function fetchJson(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<any> {
+  const res = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(8_000),
+  });
   if (!res.ok)
     throw new Error(`rate fetch failed: HTTP ${res.status} from ${url}`);
   return res.json();
@@ -42,8 +48,10 @@ export function ckbUsd(): Promise<number> {
   if (process.env.CKB_USD_OVERRIDE)
     return Promise.resolve(Number(process.env.CKB_USD_OVERRIDE));
   return cached("rate:ckb-usd", async () => {
+    const key = process.env.COINGECKO_API_KEY;
     const data = await fetchJson(
       "https://api.coingecko.com/api/v3/simple/price?ids=nervos-network&vs_currencies=usd",
+      key ? { "x-cg-demo-api-key": key } : {},
     );
     const value = data["nervos-network"]?.usd;
     if (typeof value !== "number" || value <= 0)
