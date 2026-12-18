@@ -8,6 +8,19 @@ payment channel (CKB only for now; UDT/stablecoin support is optional, see
 Built for the **"Show Me the Use Case" Fiber Network Product Hackathon**
 (Dec 4–18, 2026). Focus area: merchant/commerce checkout.
 
+## Links
+
+- **Live demo:** https://fiber-checkout-delta.vercel.app/
+- **Video demo:** https://youtube.com/shorts/L-Fjwh61h3A
+
+The demo runs on the Fiber testnet. The hosted page needs the Fiber nodes and
+API running to complete a payment, so the video shows the full Fiber flow.
+
+## Team
+
+- **Team name:** [fill in]
+- **Members:** David (Alxion), developer [add other members if any]
+
 ## The problem
 
 A merchant who wants to sell goods or services in another country has two
@@ -25,6 +38,29 @@ country and needing buyers who already use crypto. Fiber Checkout is an
 attempt to remove that choice: the buyer pays in their own currency by card or
 bank transfer, and the merchant receives crypto without having to ask the
 buyer to use it.
+
+## Who it's for
+
+**First audience: small online merchants who already hold or want CKB.** For
+example, freelancers and digital-goods or service sellers in the Nervos and
+CKB community who want to sell to customers in other countries and be paid in
+CKB, without asking those customers to use crypto.
+
+This is a hypothesis we have not validated yet. We have not interviewed
+merchants, and we have no evidence yet on how many want to be paid in CKB
+rather than local currency. The first goal is to test that.
+
+**How we would reach them:**
+
+- Start inside the CKB and Nervos community, where merchants already hold CKB
+  and understand why instant settlement is useful.
+- Run a small pilot with a handful of merchants, each with their own Fiber
+  node, and collect feedback on settlement speed, cash-out, and what stops
+  them from using it.
+- Share the working demo and the video in CKB community channels, and ask
+  pilot merchants for introductions to other sellers.
+- Use what the pilot shows to decide whether to move to stablecoin settlement
+  and a cash-out path, or to change the audience.
 
 ## The idea
 
@@ -61,6 +97,18 @@ Two Fiber nodes run this: a **merchant node** that issues invoices, and a
 **treasury node**, funded with CKB liquidity, that pays those invoices
 the instant fiat clears. The buyer interacts with neither directly.
 
+### Optional: pay in CKB directly
+
+Buyers who already have a Fiber-capable wallet can skip the card or bank
+step and pay the merchant's invoice themselves. The checkout offers this as
+an alternative to card or bank, and card or bank stays the default. There is
+no treasury step in this path. The API checks the merchant's invoice when the
+status page polls, and marks the payment settled once the invoice is paid.
+Invoices expire after 15 minutes.
+
+This path reintroduces the wallet requirement that the card and bank path
+avoids, so it is an option for crypto-native buyers, not the main flow.
+
 ## Milestones
 
 **Today (this submission):** CKB only. The treasury pays the merchant's CKB
@@ -89,6 +137,59 @@ intermediary there.
 - Each merchant needs its own node and a funded channel to the treasury.
   Only one merchant is configured.
 - Payment data is stored in a JSON file, so it is single-process only.
+- The status page stops polling after about 2 minutes. A CKB-direct buyer
+  who pays after that needs to refresh the page.
+- The CKB-direct path has not been tested end to end against live nodes.
+
+## Market research and product-market fit
+
+We have not done primary research. We have not interviewed merchants or run a
+pilot, so product-market fit is unproven. What we have is background evidence
+and a clear list of what we still need to learn.
+
+**Background evidence**
+
+- Moving money across borders into Africa is expensive. The World Bank's
+  Remittance Prices Worldwide database puts the average cost of sending $200
+  to Sub-Saharan Africa at 8.46% in Q3 2025 ([summary in African Exponent](https://www.africanexponent.com/chart-of-the-day-sending-200-home-to-sub-saharan-africa-costs-8-46-percent/)).
+  This figure is for personal remittances, not merchant payments, so we use
+  it only as a sign that cross-border transfers are costly, not as a measure
+  of our market.
+
+**Alternatives a merchant has today**
+
+- Take card or bank payments through Paystack or Stripe into a single local
+  account. This is simple, and it is our main competition. Fiber Checkout only
+  adds value for a merchant who specifically wants to be paid in CKB.
+- Ask buyers to pay in crypto directly. This avoids bank accounts but excludes
+  buyers who don't use crypto.
+
+**What we still need to learn**
+
+- Whether merchants in the CKB community want to be paid in CKB or a
+  stablecoin for cross-border sales, and why.
+- Whether instant settlement matters enough to them to change how they take
+  payments.
+- Whether a merchant who receives CKB can cash it out where they live.
+- Whether the platform's price and FX risk on each payment is manageable.
+
+## Go-to-market
+
+1. **Pilot (now):** run the checkout for a handful of merchants in the CKB
+   and Nervos community, each with their own Fiber node. Measure how many
+   payments settle, how long they take, and what merchants say stops them.
+2. **Stablecoin settlement:** add UDT channels so merchants can be paid in a
+   stable asset, which most merchants will prefer to CKB price risk.
+3. **Cash-out and compliance:** work with local off-ramp partners and get
+   regulatory advice before the platform handles local currency for
+   merchants in more countries.
+
+**Revenue (proposal, not built):** a small percentage fee on each payment,
+taken by the platform on top of the quoted amount. The rate is not decided.
+
+**Acquisition:** see "Who it's for" above. We would start with community
+channels and pilot merchants' introductions, and decide on paid channels only
+after the pilot shows merchants want the product.
 
 ## Repo layout
 

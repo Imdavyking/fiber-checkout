@@ -34,7 +34,7 @@ export function Checkout({
 
   function selectCurrency(next: "NGN" | "USD") {
     setCurrency(next);
-    setAmountDisplay(next === "NGN" ? "5000" : "10");
+    setAmountDisplay(next === "NGN" ? "50" : "10");
     setCkbEstimate(null);
   }
 
