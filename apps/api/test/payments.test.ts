@@ -204,3 +204,54 @@ test("escrow can be cancelled instead of released, exactly once", () => {
 });
 
 test.after(() => rmSync(dir, { recursive: true, force: true }));
+
+// --- merchant auth on escrow release / cancel ---
+const { Hono } = await import("hono");
+const { requireMerchantKey } = await import("../src/auth.js");
+
+function authApp() {
+  const app = new Hono();
+  app.post("/guarded", requireMerchantKey, (c) => c.json({ ok: true }));
+  return app;
+}
+
+test("merchant routes fail closed when no key is configured", async () => {
+  delete process.env.MERCHANT_API_KEY;
+  const res = await authApp().request("/guarded", {
+    method: "POST",
+    headers: { "x-merchant-api-key": "anything" },
+  });
+  assert.equal(res.status, 503);
+});
+
+test("merchant routes reject a missing or wrong key", async () => {
+  process.env.MERCHANT_API_KEY = "s3cret";
+  const app = authApp();
+  const missing = await app.request("/guarded", { method: "POST" });
+  assert.equal(missing.status, 401);
+  const wrong = await app.request("/guarded", {
+    method: "POST",
+    headers: { "x-merchant-api-key": "nope" },
+  });
+  assert.equal(wrong.status, 401);
+});
+
+test("merchant routes accept the right key", async () => {
+  process.env.MERCHANT_API_KEY = "s3cret";
+  const res = await authApp().request("/guarded", {
+    method: "POST",
+    headers: { "x-merchant-api-key": "s3cret" },
+  });
+  assert.equal(res.status, 200);
+});
+
+test("release and cancel routes are gated by the merchant key", async () => {
+  process.env.MERCHANT_API_KEY = "s3cret";
+  const { checkoutRoute } = await import("../src/routes/checkout.js");
+  for (const action of ["release", "cancel"]) {
+    const res = await checkoutRoute.request(`/v1/payments/p1/${action}`, {
+      method: "POST",
+    });
+    assert.equal(res.status, 401, `${action} must require the key`);
+  }
+});
