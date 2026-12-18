@@ -1,0 +1,14 @@
+{
+  "name": "fiber-checkout",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "yarn workspace @fiber-checkout/api dev",
+    "dev:web": "yarn workspace @fiber-checkout/web dev",
+    "build:api": "yarn workspace @fiber-checkout/api build",
+    "build:web": "yarn workspace @fiber-checkout/web build"
+  }
+}
