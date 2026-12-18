@@ -66,9 +66,10 @@ checkout. The first goal is to test that.
 A buyer never needs a wallet, never signs anything on-chain, and never holds
 CKB or a stablecoin. They pay the way they already pay — card or bank
 transfer, in their own currency. The moment that payment clears, a
-platform-run **treasury node** pays the merchant's Fiber invoice directly
-over a pre-funded channel. The merchant sees CKB land in seconds.
-
+platform-run **treasury node** pays the merchant's Fiber invoice over a
+pre-funded channel — but that invoice is a **hold invoice**, so the funds
+land locked, not spent. The merchant only actually gets paid once this API
+explicitly releases escrow.
 
 ## How it works
 
@@ -77,24 +78,67 @@ Buyer                    API (this repo)              Fiber Network
   │                             │                             │
   │  1. Starts checkout         │                             │
   │ ───────────────────────────>│                             │
-  │                             │  2. new_invoice              │
-  │                             │ ───────────────────────────>│  (merchant node)
-  │                             │<─── invoice_address ─────────│
+  │                             │  2. new_invoice(payment_hash)│
+  │                             │ ───────────────────────────>│  (merchant node — hold invoice,
+  │                             │<─── invoice_address ─────────│   no preimage given to the node)
   │  3. Pays via Paystack/      │                             │
   │     Stripe (local currency) │                             │
   │ ─── redirected to provider ─┤                             │
   │                             │<── webhook: charge succeeded ┤ (Paystack/Stripe)
   │                             │  4. send_payment(invoice)    │
   │                             │ ───────────────────────────>│  (treasury node)
-  │                             │<──── payment Success ─────────│
+  │                             │<── invoice status: Received ──│  funds locked, not yet paid out
   │  5. Polls payment status    │                             │
   │ ───────────────────────────>│                             │
+  │<──── "Funds locked" ─────────┤                             │
+  │                             │  6. settle_invoice(preimage) │  ← POST /v1/payments/:id/release
+  │                             │ ───────────────────────────>│     (fulfillment confirmed)
+  │                             │<──── merchant paid ───────────│
   │<──── "Merchant paid" ────────┤                             │
 ```
 
 Two Fiber nodes run this: a **merchant node** that issues invoices, and a
 **treasury node**, funded with CKB liquidity, that pays those invoices
 the instant fiat clears. The buyer interacts with neither directly.
+
+### Escrow: hold invoices, not instant settlement
+
+This API generates the preimage behind every invoice itself (see
+`apps/api/src/fiber/preimage.ts`) and gives the merchant node only the hash —
+never the preimage — when creating the invoice (`new_invoice` with
+`payment_hash` set, no `payment_preimage`). That makes it a **hold invoice**:
+the merchant node will accept and lock an incoming payment (status
+`Received`), but cannot settle it on its own.
+
+Two explicit actions resolve it, and only this API can trigger either one,
+because only this API holds the preimage:
+
+- **`POST /v1/payments/:id/release`** — reveals the preimage via
+  `settle_invoice`. This pays the merchant and finalizes the treasury's
+  payment in the same action. Call this once your fulfillment condition is
+  met (order shipped, service delivered, buyer confirmed receipt — whatever
+  the product decides). Status moves `FUNDS_LOCKED` → `SETTLED`.
+- **`POST /v1/payments/:id/cancel`** — unwinds the hold invoice via
+  `cancel_invoice` before it's released, returning the locked CKB to the
+  treasury. Status moves `FUNDS_LOCKED` → `ESCROW_CANCELLED`. The fiat charge
+  already cleared, so this does **not** refund the buyer automatically —
+  that side needs a human, the same as `SETTLEMENT_FAILED` elsewhere in this
+  app.
+
+Why this is worth the extra round trip: a plain invoice settles the instant
+it's paid, so "pay the merchant's Fiber invoice" and "the merchant is paid"
+are the same moment — there's no way to use Fiber itself to protect a buyer
+who paid before receiving anything, or to give a merchant committed,
+on-chain-enforceable proof of payment before they ship. A hold invoice
+separates "funds are committed" (`FUNDS_LOCKED`) from "funds are released"
+(`SETTLED`), which is the actual escrow/conditional-payment primitive Fiber
+offers — not something bolted on in application code. Full payment lifecycle:
+
+```
+PENDING_FIAT → FIAT_CONFIRMED → SETTLING → FUNDS_LOCKED → SETTLED
+                                                │
+                                                └──────────→ ESCROW_CANCELLED
+```
 
 ### Optional: pay in CKB directly
 
@@ -111,7 +155,10 @@ We tested this on the Fiber testnet by paying the merchant's invoice from the
 treasury node and confirming the checkout page marked it paid.
 
 This path reintroduces the wallet requirement that the card and bank path
-avoids, so it is an option for crypto-native buyers, not the main flow.
+avoids, so it is an option for crypto-native buyers, not the main flow. It
+goes through the same hold invoice as the fiat path: the buyer's direct
+payment locks the funds (`FUNDS_LOCKED`), and the merchant still has to call
+`/release` to actually get paid.
 
 ## Milestones
 
@@ -139,6 +186,12 @@ asset instead of CKB, which removes most of the price risk. This needs:
 - Card and bank payments poll the status page for about 2 minutes. CKB-direct
   payments poll for about 16 minutes, just past the invoice's 15-minute life.
   After that the page needs a refresh.
+- `/release` and `/cancel` are plain, unauthenticated API calls today — in
+  production these need to be gated behind merchant auth (or an automated
+  fulfillment trigger), since whoever can call them controls whether the
+  merchant gets paid.
+- `ESCROW_CANCELLED` does not trigger a fiat refund automatically; that is a
+  manual step today, the same as `SETTLEMENT_FAILED`.
 
 ## Market research and product-market fit
 
@@ -247,5 +300,20 @@ infra/
    ```
 
    Open the printed localhost URL, pick a currency, pay, and watch the
-   status screen move from `PENDING_FIAT` → `FIAT_CONFIRMED` → `SETTLED` as
-   the treasury node pays the merchant's invoice.
+   status screen move from `PENDING_FIAT` → `FIAT_CONFIRMED` → `SETTLING` →
+   `FUNDS_LOCKED` as the treasury locks funds into the merchant's hold
+   invoice. From there, call the escrow endpoint yourself to finish the
+   demo:
+
+   ```bash
+   # pay the merchant and finalize the treasury's payment
+   curl -X POST http://localhost:8787/v1/payments/<id>/release
+
+   # or, to see the other branch: unwind the hold invoice instead
+   curl -X POST http://localhost:8787/v1/payments/<id>/cancel
+   ```
+
+   `release` moves the payment to `SETTLED`; `cancel` moves it to
+   `ESCROW_CANCELLED`. In a real deployment, whatever marks the order
+   fulfilled (a merchant dashboard action, a delivery-confirmation webhook,
+   etc.) would call `/release` instead of a human running curl.

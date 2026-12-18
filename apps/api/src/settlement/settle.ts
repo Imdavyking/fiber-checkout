@@ -1,23 +1,29 @@
-import { treasuryNode } from "../fiber/nodes.js";
+import { treasuryNode, merchantNode } from "../fiber/nodes.js";
 import { describeNode } from "../fiber/diagnostics.js";
 import { PaymentsStore, type Payment } from "../db/payments.js";
 
 /**
- * Settles a payment over the treasury's pre-funded Fiber channel.
+ * Settles the fiat leg into escrow: the treasury pays the merchant's *hold*
+ * invoice, which locks the funds without releasing them.
  *
  * Idempotency: the first step atomically moves FIAT_CONFIRMED -> SETTLING. If
  * that transition fails, another caller already owns this payment (for example
  * a redelivered webhook), so we return null and send nothing. This guarantees
  * at most one send_payment per payment, even if the provider retries delivery.
  *
+ * Because the merchant's invoice is a hold invoice (see fiber/preimage.ts),
+ * the treasury's send_payment will NOT resolve to "Success" on its own —
+ * the HTLC sits locked until something calls settle_invoice. So instead of
+ * waiting for the payment to finish, we poll the merchant's invoice for
+ * "Received" (funds have arrived and are locked) and stop there. Finishing
+ * the payment is a separate, explicit step: releaseEscrow() or cancelEscrow()
+ * below.
+ *
  * Failure handling:
  *  - send_payment throws before a hash exists: nothing was sent, so the payment
  *    is marked SETTLEMENT_FAILED with no hash.
- *  - The payment reports Failed: marked SETTLEMENT_FAILED with the hash kept
- *    for the operator's records.
- *  - Polling times out: the payment may still succeed later. It is marked
- *    SETTLEMENT_FAILED with a timeout reason so an operator checks get_payment
- *    before paying out manually. We do NOT resend, because that could pay twice.
+ *  - The invoice reports Cancelled/Expired, or we time out waiting for Received:
+ *    marked SETTLEMENT_FAILED with the hash kept for the operator's records.
  *
  * SETTLEMENT_FAILED always means "needs a human". Automatic retry is deliberately
  * not implemented, since a blind retry risks double payment.
@@ -30,10 +36,8 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
   );
   if (!claimed) return null;
 
-  let paymentHash: string;
   try {
-    const sent = await treasuryNode.sendPayment(claimed.invoiceAddress);
-    paymentHash = sent.payment_hash;
+    await treasuryNode.sendPayment(claimed.invoiceAddress);
   } catch (err) {
     return PaymentsStore.transition(
       claimed.id,
@@ -46,34 +50,87 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
   }
 
   try {
-    const finalStatus = await treasuryNode.waitForPayment(paymentHash, {
+    await waitForHoldInvoiceLocked(claimed.invoicePaymentHash, {
       timeoutMs: 45_000,
     });
-    if (finalStatus === "Success") {
-      return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLED", {
-        settlementPaymentHash: paymentHash,
-      });
-    }
-    return PaymentsStore.transition(
-      claimed.id,
-      ["SETTLING"],
-      "SETTLEMENT_FAILED",
-      {
-        settlementPaymentHash: paymentHash,
-        settlementError: `Fiber payment reported Failed | treasury: ${await describeNode(treasuryNode)}`,
-      },
-    );
+    return PaymentsStore.transition(claimed.id, ["SETTLING"], "FUNDS_LOCKED", {
+      settlementPaymentHash: claimed.invoicePaymentHash,
+    });
   } catch (err) {
     return PaymentsStore.transition(
       claimed.id,
       ["SETTLING"],
       "SETTLEMENT_FAILED",
       {
-        settlementPaymentHash: paymentHash,
-        settlementError: `Timed out awaiting final status; verify before paying out: ${errorMessage(err)}`,
+        settlementPaymentHash: claimed.invoicePaymentHash,
+        settlementError: `Hold invoice never reached Received: ${errorMessage(err)} | treasury: ${await describeNode(treasuryNode)}`,
       },
     );
   }
+}
+
+/**
+ * Releases escrow: reveals the preimage, which settles the merchant's hold
+ * invoice (paying the merchant) and resolves the treasury's send_payment to
+ * Success in the same action.
+ *
+ * Call this once your fulfillment condition is met — e.g. the merchant marks
+ * the order fulfilled, or the buyer confirms receipt. There is no automatic
+ * trigger: a human or an app-level event decides, which is the entire point
+ * of holding the invoice rather than letting it auto-settle.
+ */
+export async function releaseEscrow(payment: Payment): Promise<Payment | null> {
+  if (payment.status !== "FUNDS_LOCKED") return null;
+  if (!payment.holdPreimage) {
+    throw new Error(
+      `Payment ${payment.id} is FUNDS_LOCKED but has no holdPreimage on record — cannot release`,
+    );
+  }
+
+  await merchantNode.settleInvoice({
+    paymentHash: payment.invoicePaymentHash,
+    paymentPreimage: payment.holdPreimage,
+  });
+
+  return PaymentsStore.transition(payment.id, ["FUNDS_LOCKED"], "SETTLED", {
+    fulfillmentConfirmedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * Cancels escrow: unwinds the hold invoice before it settles, returning the
+ * locked CKB to the treasury. The fiat charge already cleared, so cancelling
+ * here does not refund the buyer automatically — that side needs a human,
+ * same as SETTLEMENT_FAILED elsewhere in this app.
+ */
+export async function cancelEscrow(payment: Payment): Promise<Payment | null> {
+  if (payment.status !== "FUNDS_LOCKED") return null;
+
+  await merchantNode.cancelInvoice(payment.invoicePaymentHash);
+
+  return PaymentsStore.transition(
+    payment.id,
+    ["FUNDS_LOCKED"],
+    "ESCROW_CANCELLED",
+    { escrowCancelledAt: new Date().toISOString() },
+  );
+}
+
+/** Polls the merchant's hold invoice until it reaches Received, or throws on Cancelled/Expired/timeout. */
+async function waitForHoldInvoiceLocked(
+  paymentHash: string,
+  { intervalMs = 1500, timeoutMs = 45_000 } = {},
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const { status } = await merchantNode.getInvoice(paymentHash);
+    if (status === "Received" || status === "Paid") return;
+    if (status === "Cancelled" || status === "Expired") {
+      throw new Error(`Merchant invoice is ${status}`);
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error(`Timed out waiting for invoice ${paymentHash} to be Received`);
 }
 
 function errorMessage(err: unknown): string {

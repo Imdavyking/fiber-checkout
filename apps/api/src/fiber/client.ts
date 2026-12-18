@@ -3,10 +3,18 @@
  *
  * fnn exposes a plain HTTP JSON-RPC interface — no SDK is required.
  * This wraps the handful of methods a merchant checkout needs:
- *   - new_invoice   : merchant node creates an invoice for the buyer to pay
- *   - get_invoice   : poll/check invoice status (Open/Received/Paid/Cancelled/Expired)
- *   - send_payment  : platform/treasury node pays an invoice
- *   - get_payment   : poll/check payment status (Created/Inflight/Success/Failed)
+ *   - new_invoice     : merchant node creates an invoice for the buyer to pay.
+ *                       Passing `paymentHash` (and omitting a preimage) makes
+ *                       it a *hold invoice*: the node accepts the incoming
+ *                       payment but will not settle it until settle_invoice
+ *                       is called with the matching preimage.
+ *   - get_invoice     : poll/check invoice status (Open/Received/Paid/Cancelled/Expired)
+ *   - settle_invoice  : reveal the preimage for a hold invoice, releasing the
+ *                       locked funds to the merchant node.
+ *   - cancel_invoice  : cancel a hold invoice before it's settled, unwinding
+ *                       the locked HTLC back to the sender.
+ *   - send_payment    : platform/treasury node pays an invoice
+ *   - get_payment     : poll/check payment status (Created/Inflight/Success/Failed)
  *
  * All amounts are hex-encoded u128 strings, as fnn's RPC expects.
  */
@@ -98,6 +106,12 @@ export class FiberClient {
   /**
    * Create an invoice on the merchant's node for a checkout.
    * Pass `udtTypeScript` for a stablecoin/UDT amount; omit it to invoice in native CKB (shannons).
+   *
+   * Pass `paymentHash` to create a *hold invoice* instead of a regular one:
+   * the caller supplies the hash of a preimage it keeps secret, and the node
+   * is never given the preimage, so it cannot auto-settle. The invoice sits
+   * in `Received` once paid, until something calls settle_invoice (release)
+   * or cancel_invoice (unwind) with that same hash.
    */
   async newInvoice(opts: {
     amountBaseUnits: bigint | number;
@@ -105,6 +119,7 @@ export class FiberClient {
     description?: string;
     expirySeconds?: number;
     udtTypeScript?: Record<string, unknown>;
+    paymentHash?: string;
   }): Promise<{
     invoice_address: string;
     invoice: {
@@ -123,6 +138,7 @@ export class FiberClient {
             ? FiberClient.toHexAmount(opts.expirySeconds)
             : undefined,
         udt_type_script: opts.udtTypeScript,
+        payment_hash: opts.paymentHash,
       },
     ]);
   }
@@ -133,6 +149,32 @@ export class FiberClient {
     status: "Open" | "Received" | "Paid" | "Cancelled" | "Expired";
   }> {
     return this.call("get_invoice", [{ payment_hash: paymentHash }]);
+  }
+
+  /**
+   * Release a hold invoice: reveal the preimage so the node settles the
+   * HTLC(s) it has been holding in `Received` state, paying the merchant and
+   * resolving the payer's in-flight `send_payment` to Success.
+   */
+  async settleInvoice(opts: {
+    paymentHash: string;
+    paymentPreimage: string;
+  }): Promise<{ status: string }> {
+    return this.call("settle_invoice", [
+      {
+        payment_hash: opts.paymentHash,
+        payment_preimage: opts.paymentPreimage,
+      },
+    ]);
+  }
+
+  /**
+   * Cancel a hold invoice before it's settled. Unwinds the pending HTLC(s),
+   * returning the locked funds to whoever sent them (the treasury node, in
+   * this app), and resolves the payer's `send_payment` to Failed.
+   */
+  async cancelInvoice(paymentHash: string): Promise<{ status: string }> {
+    return this.call("cancel_invoice", [{ payment_hash: paymentHash }]);
   }
 
   /** Pay an invoice string from this node (the platform/treasury node calls this). */

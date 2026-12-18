@@ -5,11 +5,13 @@ import {
   UDT_TYPE_SCRIPT,
   FIBER_CURRENCY,
 } from "../fiber/nodes.js";
-import { PaymentsStore } from "../db/payments.js";
+import { generatePreimage } from "../fiber/preimage.js";
+import { PaymentsStore, toPublicPayment } from "../db/payments.js";
 import { initializePaystackTransaction } from "../providers/paystack.js";
 import { createStripePaymentIntent } from "../providers/stripe.js";
 import { parseCheckoutInput } from "../validation.js";
 import { quoteShannons } from "../fx/rate.js";
+import { releaseEscrow, cancelEscrow } from "../settlement/settle.js";
 
 export const checkoutRoute = new Hono();
 
@@ -46,12 +48,19 @@ checkoutRoute.post("/v1/checkout", async (c) => {
 
     const quote = await quoteShannons(body.localCurrency, body.localAmount);
 
+    // Hold invoice: we generate the preimage ourselves and only ever give the
+    // merchant node the hash, so the invoice can be paid (locking the funds)
+    // but cannot auto-settle. Only this API's later release/cancel decides
+    // whether the merchant actually gets paid.
+    const { preimage, paymentHash } = generatePreimage();
+
     const invoice = await merchantNode.newInvoice({
       amountBaseUnits: quote.shannons,
       currency: FIBER_CURRENCY,
       description: body.description ?? `Order for merchant ${body.merchantId}`,
       expirySeconds: 60 * 15,
       udtTypeScript: UDT_TYPE_SCRIPT,
+      paymentHash,
     });
 
     const now = new Date().toISOString();
@@ -62,7 +71,8 @@ checkoutRoute.post("/v1/checkout", async (c) => {
       localAmount: body.localAmount,
       udtAmountBaseUnits: quote.shannons.toString(),
       invoiceAddress: invoice.invoice_address,
-      invoicePaymentHash: invoice.invoice.data.payment_hash,
+      invoicePaymentHash: paymentHash,
+      holdPreimage: preimage,
       provider: body.provider,
       status: "PENDING_FIAT",
       createdAt: now,
@@ -152,13 +162,18 @@ checkoutRoute.get("/v1/payments/:id", async (c) => {
   if (!payment) return c.json({ error: "not_found" }, 404);
 
   // CKB-direct payments have no webhook, so check the merchant's invoice here.
+  // It's a hold invoice, so a buyer paying it lands it in "Received", not
+  // "Paid" — the merchant still has to call /release to actually get paid.
   if (payment.provider === "ckb" && payment.status === "PENDING_FIAT") {
     try {
       const invoice = await merchantNode.getInvoice(payment.invoicePaymentHash);
-      if (invoice.status === "Paid") {
+      if (invoice.status === "Received" || invoice.status === "Paid") {
         payment =
-          PaymentsStore.transition(payment.id, ["PENDING_FIAT"], "SETTLED") ??
-          payment;
+          PaymentsStore.transition(
+            payment.id,
+            ["PENDING_FIAT"],
+            "FUNDS_LOCKED",
+          ) ?? payment;
       } else if (
         invoice.status === "Expired" ||
         invoice.status === "Cancelled"
@@ -173,5 +188,75 @@ checkoutRoute.get("/v1/payments/:id", async (c) => {
     }
   }
 
-  return c.json(payment);
+  return c.json(toPublicPayment(payment));
+});
+
+/**
+ * POST /v1/payments/:id/release
+ * Escrow release: call this once your fulfillment condition is met (order
+ * shipped, service delivered, buyer confirmed receipt — whatever the product
+ * decides). Reveals the preimage, which pays the merchant and finalizes the
+ * treasury's payment in the same action. Only valid from FUNDS_LOCKED.
+ */
+checkoutRoute.post("/v1/payments/:id/release", async (c) => {
+  const payment = PaymentsStore.get(c.req.param("id"));
+  if (!payment) return c.json({ error: "not_found" }, 404);
+  if (payment.status !== "FUNDS_LOCKED") {
+    return c.json(
+      { error: "wrong_status", status: payment.status },
+      409,
+    );
+  }
+
+  try {
+    const released = await releaseEscrow(payment);
+    if (!released) {
+      return c.json({ error: "already_resolved" }, 409);
+    }
+    return c.json(toPublicPayment(released));
+  } catch (err) {
+    console.error(`release failed for ${payment.id}:`, err);
+    return c.json(
+      {
+        error: "release_failed",
+        message: err instanceof Error ? err.message : String(err),
+      },
+      500,
+    );
+  }
+});
+
+/**
+ * POST /v1/payments/:id/cancel
+ * Escrow cancellation: unwinds the hold invoice before release, returning
+ * the locked CKB to the treasury. The fiat charge already cleared, so this
+ * does not refund the buyer automatically — see ESCROW_CANCELLED handling
+ * in the README. Only valid from FUNDS_LOCKED.
+ */
+checkoutRoute.post("/v1/payments/:id/cancel", async (c) => {
+  const payment = PaymentsStore.get(c.req.param("id"));
+  if (!payment) return c.json({ error: "not_found" }, 404);
+  if (payment.status !== "FUNDS_LOCKED") {
+    return c.json(
+      { error: "wrong_status", status: payment.status },
+      409,
+    );
+  }
+
+  try {
+    const cancelled = await cancelEscrow(payment);
+    if (!cancelled) {
+      return c.json({ error: "already_resolved" }, 409);
+    }
+    return c.json(toPublicPayment(cancelled));
+  } catch (err) {
+    console.error(`cancel failed for ${payment.id}:`, err);
+    return c.json(
+      {
+        error: "cancel_failed",
+        message: err instanceof Error ? err.message : String(err),
+      },
+      500,
+    );
+  }
 });
