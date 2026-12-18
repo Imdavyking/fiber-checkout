@@ -1,0 +1,146 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #0b0d12;
+  color: #e8eaed;
+}
+
+.page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  background: #15181f;
+  border: 1px solid #262b35;
+  border-radius: 14px;
+  padding: 28px;
+}
+
+.card h1 {
+  font-size: 20px;
+  margin: 0 0 4px;
+}
+
+.card .subtitle {
+  color: #9aa3b2;
+  font-size: 14px;
+  margin: 0 0 24px;
+}
+
+.price {
+  font-size: 32px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.price-sub {
+  color: #9aa3b2;
+  font-size: 13px;
+  margin: 0 0 24px;
+}
+
+label {
+  display: block;
+  font-size: 13px;
+  color: #9aa3b2;
+  margin-bottom: 6px;
+}
+
+input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #2d3340;
+  background: #0f1217;
+  color: #e8eaed;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+.provider-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.provider-btn {
+  flex: 1;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #2d3340;
+  background: #0f1217;
+  color: #e8eaed;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.provider-btn.active {
+  border-color: #5b8def;
+  background: #16243d;
+}
+
+button.primary {
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: none;
+  background: #5b8def;
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.error {
+  color: #ef6b6b;
+  font-size: 13px;
+  margin-top: 12px;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #9aa3b2;
+}
+
+.status-dot.pending {
+  background: #e0b341;
+}
+
+.status-dot.success {
+  background: #46c98a;
+}
+
+.status-dot.failed {
+  background: #ef6b6b;
+}
+
+.hash {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #6b7280;
+  word-break: break-all;
+}

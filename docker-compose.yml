@@ -1,0 +1,52 @@
+# One-command dev stack: merchant fnn node, treasury fnn node, and the API.
+#
+# NOT verified against a live run in this environment — I don't have a way to
+# pull/run the nervos/fiber image here to confirm its entrypoint flags and
+# mount paths, so treat the two fnn services as a documented starting point,
+# not a tested config. The image exists on Docker Hub as `nervos/fiber`
+# (https://hub.docker.com/r/nervos/fiber); confirm its actual CLI args and
+# config path against its README/`--help` before relying on this.
+#
+# The `api` service IS verified: it type-checks and builds in this repo.
+#
+# Usage:
+#   1. Put each node's config.yml + ckb/key under infra/fnn/merchant-node/
+#      and infra/fnn/treasury-node/ (see infra/fnn/README.md).
+#   2. docker compose up --build
+
+services:
+  merchant-node:
+    image: nervos/fiber:0.9.0-rc7-amd64
+    command: ["-c", "/data/config.yml", "-d", "/data"]
+    volumes:
+      - ./infra/fnn/merchant-node:/data
+    ports:
+      - "8227:8227" # RPC
+      - "8228:8228" # P2P
+    restart: unless-stopped
+
+  treasury-node:
+    image: nervos/fiber:0.9.0-rc7-amd64
+    command: ["-c", "/data/config.yml", "-d", "/data"]
+    volumes:
+      - ./infra/fnn/treasury-node:/data
+    ports:
+      - "8327:8327" # RPC
+      - "8328:8328" # P2P
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file:
+      - apps/api/.env
+    environment:
+      MERCHANT_FNN_RPC_URL: http://merchant-node:8227
+      TREASURY_FNN_RPC_URL: http://treasury-node:8327
+    ports:
+      - "8787:8787"
+    depends_on:
+      - merchant-node
+      - treasury-node
+    restart: unless-stopped
