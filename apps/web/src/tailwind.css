@@ -1,0 +1,6 @@
+/*
+ * Tailwind utilities and theme only. Preflight (the global reset) is left out so
+ * the existing styles.css pages keep their current look.
+ */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
