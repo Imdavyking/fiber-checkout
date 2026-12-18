@@ -1,5 +1,7 @@
 export type Provider = "paystack" | "stripe";
 
+export const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+
 export interface CheckoutRequest {
   merchantId: string;
   email: string;
@@ -16,7 +18,7 @@ export type CheckoutResponse =
   | { paymentId: string; invoiceAddress: string; provider: "stripe"; clientSecret: string };
 
 export async function createCheckout(req: CheckoutRequest): Promise<CheckoutResponse> {
-  const res = await fetch("/v1/checkout", {
+  const res = await fetch(`${apiBaseUrl}/v1/checkout`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(req),
@@ -37,7 +39,7 @@ export interface PaymentRecord {
 }
 
 export async function getPayment(paymentId: string): Promise<PaymentRecord> {
-  const res = await fetch(`/v1/payments/${paymentId}`);
+  const res = await fetch(`${apiBaseUrl}/v1/payments/${paymentId}`);
   if (!res.ok) throw new Error(`Payment lookup failed (${res.status})`);
   return res.json();
 }
