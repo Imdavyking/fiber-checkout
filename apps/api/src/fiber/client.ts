@@ -21,10 +21,41 @@ interface RpcResponse<T> {
 }
 
 export class FiberRpcError extends Error {
-  constructor(public code: number, message: string, public data?: unknown) {
+  constructor(
+    public code: number,
+    message: string,
+    public data?: unknown,
+  ) {
     super(message);
     this.name = "FiberRpcError";
   }
+}
+
+/** Subset of fnn's `node_info` response. Field names differ slightly between fnn versions. */
+export interface FiberNodeInfo {
+  node_id?: string;
+  pubkey?: string;
+  public_key?: string;
+  node_name?: string | null;
+  version?: string;
+  addresses?: string[];
+  channel_count?: string;
+  pending_channel_count?: string;
+  peers_count?: string;
+}
+
+/** Subset of an entry in fnn's `list_channels` response. Balances are hex-encoded u128 strings. */
+export interface FiberChannel {
+  channel_id: string;
+  pubkey?: string;
+  peer_id?: string;
+  state?: { state_name?: string };
+  funding_udt_type_script?: { args?: string } | null;
+  local_balance?: string;
+  remote_balance?: string;
+  offered_tlc_balance?: string;
+  received_tlc_balance?: string;
+  enabled?: boolean;
 }
 
 export class FiberClient {
@@ -50,7 +81,11 @@ export class FiberClient {
 
     const body = (await res.json()) as RpcResponse<T>;
     if (body.error) {
-      throw new FiberRpcError(body.error.code, body.error.message, body.error.data);
+      throw new FiberRpcError(
+        body.error.code,
+        body.error.message,
+        body.error.data,
+      );
     }
     return body.result as T;
   }
@@ -72,14 +107,21 @@ export class FiberClient {
     udtTypeScript?: Record<string, unknown>;
   }): Promise<{
     invoice_address: string;
-    invoice: { currency: string; amount: string; data: { payment_hash: string } };
+    invoice: {
+      currency: string;
+      amount: string;
+      data: { payment_hash: string };
+    };
   }> {
     return this.call("new_invoice", [
       {
         amount: FiberClient.toHexAmount(opts.amountBaseUnits),
         currency: opts.currency,
         description: opts.description,
-        expiry: opts.expirySeconds != null ? FiberClient.toHexAmount(opts.expirySeconds) : undefined,
+        expiry:
+          opts.expirySeconds != null
+            ? FiberClient.toHexAmount(opts.expirySeconds)
+            : undefined,
         udt_type_script: opts.udtTypeScript,
       },
     ]);
@@ -101,6 +143,16 @@ export class FiberClient {
     return this.call("send_payment", [{ invoice: invoiceAddress }]);
   }
 
+  /** This node's identity (public key) and general state. */
+  async nodeInfo(): Promise<FiberNodeInfo> {
+    return this.call("node_info", []);
+  }
+
+  /** This node's channels, including per-channel local/remote balances. */
+  async listChannels(): Promise<{ channels: FiberChannel[] }> {
+    return this.call("list_channels", [{}]);
+  }
+
   /** Poll a payment's status by hash. Keep polling while Created/Inflight. */
   async getPayment(paymentHash: string): Promise<{
     payment_hash: string;
@@ -113,7 +165,7 @@ export class FiberClient {
   /** Poll until a payment resolves to Success or Failed, or timeout elapses. */
   async waitForPayment(
     paymentHash: string,
-    { intervalMs = 1500, timeoutMs = 60_000 } = {}
+    { intervalMs = 1500, timeoutMs = 60_000 } = {},
   ): Promise<"Success" | "Failed"> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {

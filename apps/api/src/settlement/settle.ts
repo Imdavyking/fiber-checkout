@@ -1,4 +1,5 @@
 import { treasuryNode } from "../fiber/nodes.js";
+import { describeNode } from "../fiber/diagnostics.js";
 import { PaymentsStore, type Payment } from "../db/payments.js";
 
 /**
@@ -22,7 +23,11 @@ import { PaymentsStore, type Payment } from "../db/payments.js";
  * not implemented, since a blind retry risks double payment.
  */
 export async function settlePayment(payment: Payment): Promise<Payment | null> {
-  const claimed = PaymentsStore.transition(payment.id, ["FIAT_CONFIRMED"], "SETTLING");
+  const claimed = PaymentsStore.transition(
+    payment.id,
+    ["FIAT_CONFIRMED"],
+    "SETTLING",
+  );
   if (!claimed) return null;
 
   let paymentHash: string;
@@ -30,27 +35,44 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
     const sent = await treasuryNode.sendPayment(claimed.invoiceAddress);
     paymentHash = sent.payment_hash;
   } catch (err) {
-    return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLEMENT_FAILED", {
-      settlementError: `send_payment failed before dispatch: ${errorMessage(err)}`,
-    });
+    return PaymentsStore.transition(
+      claimed.id,
+      ["SETTLING"],
+      "SETTLEMENT_FAILED",
+      {
+        settlementError: `send_payment failed before dispatch: ${errorMessage(err)} | treasury: ${await describeNode(treasuryNode)}`,
+      },
+    );
   }
 
   try {
-    const finalStatus = await treasuryNode.waitForPayment(paymentHash, { timeoutMs: 45_000 });
+    const finalStatus = await treasuryNode.waitForPayment(paymentHash, {
+      timeoutMs: 45_000,
+    });
     if (finalStatus === "Success") {
       return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLED", {
         settlementPaymentHash: paymentHash,
       });
     }
-    return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLEMENT_FAILED", {
-      settlementPaymentHash: paymentHash,
-      settlementError: "Fiber payment reported Failed",
-    });
+    return PaymentsStore.transition(
+      claimed.id,
+      ["SETTLING"],
+      "SETTLEMENT_FAILED",
+      {
+        settlementPaymentHash: paymentHash,
+        settlementError: `Fiber payment reported Failed | treasury: ${await describeNode(treasuryNode)}`,
+      },
+    );
   } catch (err) {
-    return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLEMENT_FAILED", {
-      settlementPaymentHash: paymentHash,
-      settlementError: `Timed out awaiting final status; verify before paying out: ${errorMessage(err)}`,
-    });
+    return PaymentsStore.transition(
+      claimed.id,
+      ["SETTLING"],
+      "SETTLEMENT_FAILED",
+      {
+        settlementPaymentHash: paymentHash,
+        settlementError: `Timed out awaiting final status; verify before paying out: ${errorMessage(err)}`,
+      },
+    );
   }
 }
 
