@@ -5,6 +5,7 @@ import { PaymentsStore } from "../db/payments.js";
 import { initializePaystackTransaction } from "../providers/paystack.js";
 import { createStripePaymentIntent } from "../providers/stripe.js";
 import { parseCheckoutInput } from "../validation.js";
+import { quoteShannons } from "../fx/rate.js";
 
 export const checkoutRoute = new Hono();
 
@@ -14,86 +15,121 @@ export const checkoutRoute = new Hono();
  *   merchantId, email,
  *   localCurrency: "NGN" | "USD",
  *   localAmount,            // kobo for NGN, cents for USD
- *   udtAmountBaseUnits,     // the stablecoin amount quoted to the buyer
  *   provider: "paystack" | "stripe",
- *   description?
+ *   description?, callbackUrl?
  * }
  *
- * 1. Creates a Fiber invoice on the merchant's node for the stablecoin amount.
- * 2. Initiates the matching fiat charge (Paystack authorization_url, or a
- *    Stripe PaymentIntent clientSecret) so the frontend can take the buyer
- *    straight into payment.
- * 3. Returns everything the frontend needs; settlement happens later, off
- *    the provider's webhook.
+ * The CKB amount is computed on the server from live rates. The client never
+ * chooses the payout amount.
  */
 checkoutRoute.post("/v1/checkout", async (c) => {
-  let raw: unknown;
   try {
-    raw = await c.req.json();
-  } catch {
-    return c.json({ error: "invalid_json" }, 400);
-  }
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return c.json({ error: "invalid_json" }, 400);
+    }
 
-  const parsed = parseCheckoutInput(raw);
-  if (!parsed.ok) {
-    return c.json({ error: "validation_failed", details: parsed.errors }, 400);
-  }
-  const body = parsed.value;
+    const parsed = parseCheckoutInput(raw);
+    if (!parsed.ok) {
+      return c.json(
+        { error: "validation_failed", details: parsed.errors },
+        400,
+      );
+    }
+    const body = parsed.value;
 
-  const invoice = await merchantNode.newInvoice({
-    amountBaseUnits: BigInt(body.udtAmountBaseUnits),
-    currency: FIBER_CURRENCY,
-    description: body.description ?? `Order for merchant ${body.merchantId}`,
-    expirySeconds: 60 * 15,
-    udtTypeScript: UDT_TYPE_SCRIPT,
-  });
+    const quote = await quoteShannons(body.localCurrency, body.localAmount);
 
-  const now = new Date().toISOString();
-  const payment = PaymentsStore.create({
-    id: randomUUID(),
-    merchantId: body.merchantId,
-    localCurrency: body.localCurrency,
-    localAmount: body.localAmount,
-    udtAmountBaseUnits: body.udtAmountBaseUnits,
-    invoiceAddress: invoice.invoice_address,
-    invoicePaymentHash: invoice.invoice.data.payment_hash,
-    provider: body.provider,
-    status: "PENDING_FIAT",
-    createdAt: now,
-    updatedAt: now,
-  });
+    const invoice = await merchantNode.newInvoice({
+      amountBaseUnits: quote.shannons,
+      currency: FIBER_CURRENCY,
+      description: body.description ?? `Order for merchant ${body.merchantId}`,
+      expirySeconds: 60 * 15,
+      udtTypeScript: UDT_TYPE_SCRIPT,
+    });
 
-  if (body.provider === "paystack") {
-    const tx = await initializePaystackTransaction({
-      email: body.email,
-      amountKobo: body.localAmount,
+    const now = new Date().toISOString();
+    const payment = PaymentsStore.create({
+      id: randomUUID(),
+      merchantId: body.merchantId,
+      localCurrency: body.localCurrency,
+      localAmount: body.localAmount,
+      udtAmountBaseUnits: quote.shannons.toString(),
+      invoiceAddress: invoice.invoice_address,
+      invoicePaymentHash: invoice.invoice.data.payment_hash,
+      provider: body.provider,
+      status: "PENDING_FIAT",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    if (body.provider === "paystack") {
+      const tx = await initializePaystackTransaction({
+        email: body.email,
+        amountKobo: body.localAmount,
+        paymentId: payment.id,
+        callbackUrl: body.callbackUrl,
+      });
+      PaymentsStore.transition(payment.id, ["PENDING_FIAT"], "PENDING_FIAT", {
+        providerReference: tx.reference,
+      });
+      return c.json({
+        paymentId: payment.id,
+        invoiceAddress: payment.invoiceAddress,
+        ckb: quote.ckb,
+        provider: "paystack" as const,
+        authorizationUrl: tx.authorizationUrl,
+      });
+    }
+
+    const intent = await createStripePaymentIntent({
+      amountCents: body.localAmount,
       paymentId: payment.id,
-      callbackUrl: body.callbackUrl,
     });
     PaymentsStore.transition(payment.id, ["PENDING_FIAT"], "PENDING_FIAT", {
-      providerReference: tx.reference,
+      providerReference: intent.id,
     });
     return c.json({
       paymentId: payment.id,
       invoiceAddress: payment.invoiceAddress,
-      provider: "paystack" as const,
-      authorizationUrl: tx.authorizationUrl,
+      ckb: quote.ckb,
+      provider: "stripe" as const,
+      clientSecret: intent.clientSecret,
     });
+  } catch (err) {
+    console.error("checkout failed:", err);
+    return c.json(
+      {
+        error: "checkout_failed",
+        message: err instanceof Error ? err.message : String(err),
+      },
+      500,
+    );
   }
+});
 
-  const intent = await createStripePaymentIntent({
-    amountCents: body.localAmount,
-    paymentId: payment.id,
-  });
-  PaymentsStore.transition(payment.id, ["PENDING_FIAT"], "PENDING_FIAT", {
-    providerReference: intent.id,
-  });
-  return c.json({
-    paymentId: payment.id,
-    invoiceAddress: payment.invoiceAddress,
-    provider: "stripe" as const,
-    clientSecret: intent.clientSecret,
-  });
+checkoutRoute.get("/v1/quote", async (c) => {
+  const currency = c.req.query("localCurrency");
+  const amount = Number(c.req.query("localAmount"));
+  if (
+    (currency !== "NGN" && currency !== "USD") ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ) {
+    return c.json({ error: "invalid_query" }, 400);
+  }
+  try {
+    const q = await quoteShannons(currency, amount);
+    return c.json({
+      ckb: q.ckb,
+      shannons: q.shannons.toString(),
+      ckbUsd: q.ckbUsd,
+    });
+  } catch (err) {
+    return c.json({ error: "rate_unavailable", message: String(err) }, 503);
+  }
 });
 
 checkoutRoute.get("/v1/payments/:id", (c) => {
