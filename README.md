@@ -143,7 +143,7 @@ intermediary there.
 ## Market research and product-market fit
 
 **Interviews.** We interviewed people who trade and use crypto.
-[Team to add: how many people, and who they were.] The finding was consistent:
+The finding was consistent:
 they prefer to keep their money in crypto, but their customers often want to
 pay in naira. That gap is what Fiber Checkout targets. The customer pays in
 naira by card or bank, and the merchant receives crypto.
