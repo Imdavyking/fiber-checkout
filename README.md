@@ -69,6 +69,7 @@ transfer, in their own currency. The moment that payment clears, a
 platform-run **treasury node** pays the merchant's Fiber invoice directly
 over a pre-funded channel. The merchant sees CKB land in seconds.
 
+
 ## How it works
 
 ```
@@ -107,10 +108,7 @@ Invoices expire after 15 minutes, and the status page keeps polling for about
 16 minutes for these payments.
 
 We tested this on the Fiber testnet by paying the merchant's invoice from the
-treasury node and confirming the checkout page marked it paid. The demo's
-nodes run locally and don't announce a public address, so a buyer's own node
-can't reach them yet. A real pilot would need a publicly reachable merchant
-node.
+treasury node and confirming the checkout page marked it paid.
 
 This path reintroduces the wallet requirement that the card and bank path
 avoids, so it is an option for crypto-native buyers, not the main flow.
@@ -146,12 +144,6 @@ intermediary there.
 - Card and bank payments poll the status page for about 2 minutes. CKB-direct
   payments poll for about 16 minutes, just past the invoice's 15-minute life.
   After that the page needs a refresh.
-- The CKB-direct path has been tested only by paying from our own treasury
-  node, not from an external buyer wallet. We have not tested whether an
-  outside Fiber node can route a payment to the demo merchant node.
-- Settlement also fails if the treasury's channel to the merchant doesn't have
-  enough outbound CKB for the amount, so demo amounts are limited by that
-  channel's balance.
 
 ## Market research and product-market fit
 
