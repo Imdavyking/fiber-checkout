@@ -30,7 +30,9 @@ export type PaymentStatus =
   | "PENDING_FIAT" // invoice created, waiting on Paystack/Stripe to confirm
   | "FIAT_CONFIRMED" // provider confirmed the charge; settlement not yet started
   | "SETTLING" // treasury payment has been sent; awaiting its final status
-  | "SETTLED" // treasury's Fiber payment to the merchant succeeded
+  | "FUNDS_LOCKED" // payment reached the merchant's hold invoice (Received) but is not yet settled — escrow is live
+  | "SETTLED" // the hold invoice was released: merchant's Fiber payment succeeded
+  | "ESCROW_CANCELLED" // the hold invoice was cancelled before release; fiat side needs a manual refund
   | "SETTLEMENT_FAILED" // fiat cleared but the Fiber payment did not succeed; needs manual payout
   | "EXPIRED";
 
@@ -47,8 +49,24 @@ export interface Payment {
   status: PaymentStatus;
   settlementPaymentHash?: string; // the treasury node's own send_payment hash
   settlementError?: string; // human-readable reason when settlement did not succeed
+  /**
+   * The escrow preimage for this payment's hold invoice. Known only to this
+   * API — never sent to the merchant node when the invoice is created, and
+   * never included in a buyer- or merchant-facing response (see
+   * `toPublicPayment`). Whoever holds this can release the funds, so it is
+   * the whole point of the escrow: the platform decides when to call it.
+   */
+  holdPreimage?: string;
+  fulfillmentConfirmedAt?: string; // when releaseEscrow() revealed the preimage
+  escrowCancelledAt?: string; // when cancelEscrow() unwound the hold invoice
   createdAt: string;
   updatedAt: string;
+}
+
+/** Strips fields that must never leave this API, before a Payment goes into a response. */
+export function toPublicPayment(payment: Payment): Omit<Payment, "holdPreimage"> {
+  const { holdPreimage: _holdPreimage, ...rest } = payment;
+  return rest;
 }
 
 const dbPath = process.env.DATABASE_PATH ?? "./data/payments.json";
