@@ -53,6 +53,8 @@ export function Checkout({
         callbackUrl: window.location.origin,
       });
 
+      sessionStorage.setItem("paymentId", result.paymentId);
+
       setCkbEstimate(result.ckb);
 
       if (result.provider === "paystack") {
