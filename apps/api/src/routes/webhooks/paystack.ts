@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { PaymentsStore } from "../../db/payments";
-import { settlePayment } from "../../settlement/settle";
+import { PaymentsStore } from "../../db/payments.js";
+import { settlePayment } from "../../settlement/settle.js";
 
 export const paystackWebhook = new Hono();
 

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
-import { checkoutRoute } from "./routes/checkout";
-import { paystackWebhook } from "./routes/webhooks/paystack";
-import { stripeWebhook } from "./routes/webhooks/stripe";
+import { checkoutRoute } from "./routes/checkout.js";
+import { paystackWebhook } from "./routes/webhooks/paystack.js";
+import { stripeWebhook } from "./routes/webhooks/stripe.js";
 import "dotenv/config";
 
 

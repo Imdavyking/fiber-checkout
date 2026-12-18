@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
-import { merchantNode, UDT_TYPE_SCRIPT, FIBER_CURRENCY } from "../fiber/nodes";
-import { PaymentsStore } from "../db/payments";
-import { initializePaystackTransaction } from "../providers/paystack";
-import { createStripePaymentIntent } from "../providers/stripe";
-import { parseCheckoutInput } from "../validation";
+import { merchantNode, UDT_TYPE_SCRIPT, FIBER_CURRENCY } from "../fiber/nodes.js";
+import { PaymentsStore } from "../db/payments.js";
+import { initializePaystackTransaction } from "../providers/paystack.js";
+import { createStripePaymentIntent } from "../providers/stripe.js";
+import { parseCheckoutInput } from "../validation.js";
 
 export const checkoutRoute = new Hono();
 

@@ -1,5 +1,5 @@
-import { treasuryNode } from "../fiber/nodes";
-import { PaymentsStore, type Payment } from "../db/payments";
+import { treasuryNode } from "../fiber/nodes.js";
+import { PaymentsStore, type Payment } from "../db/payments.js";
 
 /**
  * Settles a payment over the treasury's pre-funded Fiber channel.

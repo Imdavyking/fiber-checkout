@@ -1,4 +1,4 @@
-import { FiberClient } from "./client";
+import { FiberClient } from "./client.js";
 
 /**
  * Two fnn nodes for the demo, pre-connected with a funded channel between them:
