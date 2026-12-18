@@ -30,7 +30,12 @@ export function Checkout({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const provider: Provider = currency === "NGN" ? "paystack" : "stripe";
+  // "fiat": card or bank through Paystack/Stripe, settled by the treasury node.
+  // "ckb": the buyer pays the merchant's Fiber invoice from their own wallet.
+  const [method, setMethod] = useState<"fiat" | "ckb">("fiat");
+
+  const provider: Provider =
+    method === "ckb" ? "ckb" : currency === "NGN" ? "paystack" : "stripe";
 
   function selectCurrency(next: "NGN" | "USD") {
     setCurrency(next);
@@ -57,7 +62,10 @@ export function Checkout({
 
       setCkbEstimate(result.ckb);
 
-      if (result.provider === "paystack") {
+      if (result.provider === "ckb") {
+        // No redirect or card form: the status page shows the invoice to pay.
+        onStarted(result.paymentId);
+      } else if (result.provider === "paystack") {
         onStarted(result.paymentId);
         window.location.href = result.authorizationUrl!;
       } else {
@@ -83,7 +91,9 @@ export function Checkout({
       <div className="card">
         <h1>Checkout</h1>
         <p className="subtitle">
-          Pay with card or bank, settled to the merchant on Fiber.
+          {method === "ckb"
+            ? "Pay the merchant directly in CKB from your Fiber wallet."
+            : "Pay with card or bank, settled to the merchant on Fiber."}
         </p>
 
         <p className="price">
@@ -112,20 +122,44 @@ export function Checkout({
           onChange={(e) => setAmountDisplay(e.target.value)}
         />
 
+        <label>Pay with</label>
+        <div className="provider-row">
+          <button
+            className={`provider-btn ${method === "fiat" ? "active" : ""}`}
+            onClick={() => setMethod("fiat")}
+          >
+            Card / bank
+          </button>
+          <button
+            className={`provider-btn ${method === "ckb" ? "active" : ""}`}
+            onClick={() => setMethod("ckb")}
+          >
+            CKB · Fiber
+          </button>
+        </div>
+
+        <label>Currency</label>
         <div className="provider-row">
           <button
             className={`provider-btn ${currency === "NGN" ? "active" : ""}`}
             onClick={() => selectCurrency("NGN")}
           >
-            NGN · Paystack
+            {method === "ckb" ? "NGN" : "NGN · Paystack"}
           </button>
           <button
             className={`provider-btn ${currency === "USD" ? "active" : ""}`}
             onClick={() => selectCurrency("USD")}
           >
-            USD · Stripe
+            {method === "ckb" ? "USD" : "USD · Stripe"}
           </button>
         </div>
+
+        {method === "ckb" && (
+          <p className="price-sub">
+            You'll get a Fiber invoice to pay from your own Fiber node or
+            wallet. It expires in 15 minutes.
+          </p>
+        )}
 
         <button
           className="primary"
@@ -134,7 +168,9 @@ export function Checkout({
         >
           {loading
             ? "Starting payment…"
-            : `Pay ${currency === "NGN" ? "₦" : "$"}${amountDisplay}`}
+            : method === "ckb"
+              ? "Get CKB invoice"
+              : `Pay ${currency === "NGN" ? "₦" : "$"}${amountDisplay}`}
         </button>
 
         {error && <p className="error">{error}</p>}

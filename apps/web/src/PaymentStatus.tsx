@@ -146,7 +146,10 @@ export function PaymentStatus({
         const p = await getPayment(paymentId);
         if (stopped) return;
         setPayment(p);
-        if (FINAL.includes(p.status) || attempts++ > 60) return; // stop at a final state or after ~2 min
+        // Stop at a final state, or after ~2 min for card/bank payments.
+        // CKB invoices live for 15 min, so keep polling for ~16 min.
+        const maxAttempts = (p as Payment).provider === "ckb" ? 480 : 60;
+        if (FINAL.includes(p.status) || attempts++ > maxAttempts) return;
       } catch (err) {
         if (stopped) return;
         setError(err instanceof Error ? err.message : String(err));
