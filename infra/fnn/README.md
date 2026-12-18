@@ -1,7 +1,7 @@
 # Running two fnn nodes locally (testnet)
 
 This sets up the **merchant node** (issues invoices) and the **treasury
-node** (holds stablecoin/UDT liquidity and pays those invoices), connected to
+node** (holds CKB liquidity and pays those invoices), connected to
 each other over a funded Fiber channel. The buyer never runs a node — that's
 the whole design.
 
@@ -91,20 +91,23 @@ your Linux home (`~/`) and run them from there instead of `/mnt/c/...`.
 If `fnn-cli` returns 503s against `127.0.0.1`, run
 `export NO_PROXY=127.0.0.1,localhost` first.
 
-## 4. Fund the treasury node
+## 4. Fund both nodes (CKB only)
 
-The treasury node is the one paying out, so it needs the stablecoin/UDT
-liquidity. Get testnet CKB from the
-[Nervos Pudge Faucet](https://faucet.nervos.org/) for both nodes' on-chain
-addresses (channel funding needs CKB capacity regardless of which asset
-flows through the channel), and get testnet UDT/stablecoin tokens from
-wherever the chosen token's testnet faucet or issuer is.
+This setup uses native CKB, so no stablecoin/UDT is needed. Get testnet CKB
+from the [Nervos Pudge Faucet](https://faucet.nervos.org/) for **both** nodes'
+on-chain addresses. Both need CKB: the treasury funds the channel, and the
+merchant needs capacity to accept it. Wait for the faucet transactions to
+confirm before opening a channel.
+
+Rough sizing: the treasury should hold well over the channel amount in step 6
+(channel funding plus on-chain fees), e.g. 1000+ CKB if you open a 500 CKB
+channel. The merchant needs roughly 100+ CKB to accept the channel.
 
 ## 5. Connect the nodes to each other
 
 ```bash
 cd merchant-node
-./fnn-cli peer connect_peer \
+~/fiber-release/bin/fnn-cli peer connect_peer \
   --address "/ip4/127.0.0.1/tcp/8328/p2p/<TREASURY_NODE_PEER_ID>"
 ```
 
@@ -114,22 +117,30 @@ node (`treasury-node`'s RPC port, 8327).
 ## 6. Open a funded channel (treasury → merchant)
 
 Run this from the **treasury node**, so the treasury is the side that
-initially owns the liquidity it will later pay out from:
+initially owns the liquidity it will later pay out from. Amounts are in
+shannons (1 CKB = 100,000,000 shannons):
 
 ```bash
-cd treasury-node
-./fnn-cli channel open_channel \
-  --pubkey <MERCHANT_NODE_PUBKEY> \
-  --funding-amount <AMOUNT_IN_UDT_BASE_UNITS_OR_SHANNONS> \
-  --funding-udt-type-script '<UDT_TYPE_SCRIPT_JSON>' \
-  --public true
+curl -s http://127.0.0.1:8327 -H 'content-type: application/json' -d '{
+  "jsonrpc":"2.0","id":1,"method":"open_channel",
+  "params":[{
+    "pubkey":"<MERCHANT_NODE_PUBKEY>",
+    "funding_amount":"0xBA43B7400",
+    "public":true
+  }]
+}'
 ```
 
-Drop `--funding-udt-type-script` to fund the channel in native CKB instead of
-a UDT. Confirm it reached `CHANNEL_READY`:
+`0xBA43B7400` is 500 CKB. Do **not** pass `funding_udt_type_script`: leaving it
+out funds the channel in native CKB. (With `fnn-cli`, use the equivalent
+`channel open_channel --pubkey ... --funding-amount ... --public true`.)
+
+Confirm it reached `CHANNEL_READY`:
 
 ```bash
-./fnn-cli channel list_channels
+curl -s http://127.0.0.1:8327 -H 'content-type: application/json' -d '{
+  "jsonrpc":"2.0","id":2,"method":"list_channels","params":[{}]
+}'
 ```
 
 ## 7. Point the API at both nodes
@@ -139,7 +150,7 @@ In `apps/api/.env`:
 ```
 MERCHANT_FNN_RPC_URL=http://127.0.0.1:8227
 TREASURY_FNN_RPC_URL=http://127.0.0.1:8327
-UDT_TYPE_SCRIPT_JSON={"code_hash":"0x...","hash_type":"type","args":"0x..."}
+# UDT_TYPE_SCRIPT_JSON is intentionally left unset (CKB-only)
 FIBER_CURRENCY=Fibt
 ```
 

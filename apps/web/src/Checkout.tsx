@@ -2,7 +2,9 @@ import { useState } from "react";
 import { createCheckout, type Provider } from "./api";
 
 const MERCHANT_ID = import.meta.env.VITE_DEMO_MERCHANT_ID ?? "demo-merchant";
-const UDT_AMOUNT_BASE_UNITS = import.meta.env.VITE_DEMO_UDT_AMOUNT ?? "1000000"; // e.g. 1 USDC-like token, 6dp
+// Amount the merchant receives per checkout, in shannons (1 CKB = 100_000_000 shannons).
+const UDT_AMOUNT_BASE_UNITS =
+  import.meta.env.VITE_DEMO_UDT_AMOUNT ?? "100000000"; // 1 CKB
 
 /**
  * Detects the buyer's likely currency/provider from locale, same pattern as
@@ -23,9 +25,13 @@ export function Checkout({
   onStarted: (paymentId: string) => void;
   onStripeCardNeeded: (paymentId: string, clientSecret: string) => void;
 }) {
-  const [currency, setCurrency] = useState<"NGN" | "USD">(detectDefaultCurrency());
+  const [currency, setCurrency] = useState<"NGN" | "USD">(
+    detectDefaultCurrency(),
+  );
   const [email, setEmail] = useState("");
-  const [amountDisplay, setAmountDisplay] = useState(currency === "NGN" ? "5000" : "10");
+  const [amountDisplay, setAmountDisplay] = useState(
+    currency === "NGN" ? "5000" : "10",
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,13 +74,15 @@ export function Checkout({
   return (
     <div className="card">
       <h1>Checkout</h1>
-      <p className="subtitle">Pay with card or bank — settled to the merchant on Fiber.</p>
+      <p className="subtitle">
+        Pay with card or bank — settled to the merchant on Fiber.
+      </p>
 
       <p className="price">
         {currency === "NGN" ? "₦" : "$"}
         {amountDisplay}
       </p>
-      <p className="price-sub">Merchant receives the stablecoin equivalent instantly over Fiber.</p>
+      <p className="price-sub">Merchant receives CKB instantly over Fiber.</p>
 
       <label>Email</label>
       <input
@@ -107,8 +115,14 @@ export function Checkout({
         </button>
       </div>
 
-      <button className="primary" disabled={loading || !email} onClick={handlePay}>
-        {loading ? "Starting payment…" : `Pay ${currency === "NGN" ? "₦" : "$"}${amountDisplay}`}
+      <button
+        className="primary"
+        disabled={loading || !email}
+        onClick={handlePay}
+      >
+        {loading
+          ? "Starting payment…"
+          : `Pay ${currency === "NGN" ? "₦" : "$"}${amountDisplay}`}
       </button>
 
       {error && <p className="error">{error}</p>}

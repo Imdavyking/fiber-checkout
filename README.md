@@ -1,8 +1,9 @@
 # Fiber Checkout
 
 Pay a merchant in local currency (card, bank transfer) and have them receive
-stablecoin instantly — settled over a [Fiber Network](https://www.fiber.world)
-payment channel, with no wallet, gas, or chain exposure for the buyer at all.
+CKB instantly — settled over a [Fiber Network](https://www.fiber.world)
+payment channel (CKB only for now; UDT/stablecoin support is optional, see
+`infra/fnn/README.md`), with no wallet, gas, or chain exposure for the buyer at all.
 
 Built for the **"Show Me the Use Case" Fiber Network Product Hackathon**
 (Dec 4–18, 2026). Focus area: merchant/commerce checkout.
@@ -13,7 +14,7 @@ A buyer never needs a wallet, never signs anything on-chain, and never holds
 CKB or a stablecoin. They pay the way they already pay — card or bank
 transfer, in their own currency. The moment that payment clears, a
 platform-run **treasury node** pays the merchant's Fiber invoice directly
-over a pre-funded channel. The merchant sees stablecoin land in seconds.
+over a pre-funded channel. The merchant sees CKB land in seconds.
 
 
 ## How it works
@@ -39,7 +40,7 @@ Buyer                    API (this repo)              Fiber Network
 ```
 
 Two Fiber nodes run this: a **merchant node** that issues invoices, and a
-**treasury node**, funded with stablecoin liquidity, that pays those invoices
+**treasury node**, funded with CKB liquidity, that pays those invoices
 the instant fiat clears. The buyer interacts with neither directly.
 
 ## Repo layout
@@ -72,7 +73,7 @@ infra/
    ```bash
    cd apps/api
    cp .env.example .env   # fill in MERCHANT_FNN_RPC_URL, TREASURY_FNN_RPC_URL,
-                           # UDT_TYPE_SCRIPT_JSON, PAYSTACK_SECRET_KEY,
+                           # PAYSTACK_SECRET_KEY,
                            # STRIPE_WEBHOOK_SECRET, STRIPE_SECRET_KEY
    yarn install
    yarn dev
