@@ -1,7 +1,131 @@
 import { useEffect, useState } from "react";
-import { getPayment, type PaymentStatus as Payment } from "./api";
+import { getPayment, type PaymentStatus as BasePayment } from "./api";
+import "./PaymentStatus.css";
 
-const DONE = ["SETTLED", "SETTLEMENT_FAILED"];
+/** Fields the API returns beyond the minimal shape in api.ts. */
+interface Payment extends BasePayment {
+  merchantId?: string;
+  localCurrency?: "NGN" | "USD";
+  localAmount?: number; // kobo (NGN) or cents (USD)
+  invoiceAddress?: string;
+  provider?: "paystack" | "stripe";
+  providerReference?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+const FINAL = ["SETTLED", "SETTLEMENT_FAILED", "EXPIRED"];
+
+const STEPS = [
+  { label: "Payment received" },
+  { label: "Bank confirmed" },
+  { label: "Paying merchant" },
+  { label: "Merchant paid" },
+];
+
+/** How many steps are complete for each status (failed/expired handled separately). */
+const PROGRESS: Record<string, number> = {
+  PENDING_FIAT: 0,
+  FIAT_CONFIRMED: 2,
+  SETTLING: 3,
+  SETTLED: 4,
+  SETTLEMENT_FAILED: 3,
+};
+
+const COPY: Record<string, { tone: string; title: string; body: string }> = {
+  PENDING_FIAT: {
+    tone: "pending",
+    title: "Waiting for payment",
+    body: "We're waiting for your payment to clear. This page updates automatically.",
+  },
+  FIAT_CONFIRMED: {
+    tone: "progress",
+    title: "Payment confirmed",
+    body: "Your payment cleared. Sending funds to the merchant now.",
+  },
+  SETTLING: {
+    tone: "progress",
+    title: "Settling",
+    body: "Sending funds to the merchant now.",
+  },
+  SETTLED: {
+    tone: "success",
+    title: "Payment complete",
+    body: "The merchant has been paid. Thank you!",
+  },
+  SETTLEMENT_FAILED: {
+    tone: "failed",
+    title: "Settlement delayed",
+    body: "Your payment was received, but the transfer to the merchant didn't complete. Our team will finish it manually.",
+  },
+  EXPIRED: {
+    tone: "failed",
+    title: "Payment expired",
+    body: "This payment request has expired. Please start a new checkout.",
+  },
+};
+
+function formatMoney(
+  amount: number | undefined,
+  currency: "NGN" | "USD" | undefined,
+) {
+  if (amount == null || !currency) return "—";
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+  }).format(amount / 100);
+}
+
+function formatDate(iso: string | undefined) {
+  return iso
+    ? new Date(iso).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "—";
+}
+
+function shorten(value: string, head = 10, tail = 6) {
+  return value.length <= head + tail + 1
+    ? value
+    : `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
+function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="ps-copy"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          /* clipboard unavailable; nothing to do */
+        }
+      }}
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function Row({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="ps-row">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
 
 export function PaymentStatus({ paymentId }: { paymentId: string }) {
   const [payment, setPayment] = useState<Payment | null>(null);
@@ -16,7 +140,7 @@ export function PaymentStatus({ paymentId }: { paymentId: string }) {
         const p = await getPayment(paymentId);
         if (stopped) return;
         setPayment(p);
-        if (DONE.includes(p.status) || attempts++ > 60) return; // stop at a final state or after ~2 min
+        if (FINAL.includes(p.status) || attempts++ > 60) return; // stop at a final state or after ~2 min
       } catch (err) {
         if (stopped) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -31,13 +155,114 @@ export function PaymentStatus({ paymentId }: { paymentId: string }) {
     };
   }, [paymentId]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!payment) return <p>Loading payment…</p>;
+  if (error) {
+    return (
+      <div className="ps-shell">
+        <div className="ps-card">
+          <div className="ps-banner ps-failed">
+            <h1>We couldn't load this payment</h1>
+            <p>{error}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!payment) {
+    return (
+      <div className="ps-shell">
+        <div className="ps-card ps-loading">
+          <span className="ps-spinner" aria-hidden />
+          <p>Loading payment…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const copy = COPY[payment.status] ?? {
+    tone: "pending",
+    title: payment.status.replace(/_/g, " ").toLowerCase(),
+    body: "",
+  };
+  const done = PROGRESS[payment.status] ?? 0;
+  const failed =
+    payment.status === "SETTLEMENT_FAILED" || payment.status === "EXPIRED";
+  const isLive = !FINAL.includes(payment.status);
 
   return (
-    <div className="card">
-      <h1>Payment {payment.status}</h1>
-      <pre>{JSON.stringify(payment, null, 2)}</pre>
+    <div className="ps-shell">
+      <article className="ps-card" aria-live="polite">
+        <header className={`ps-banner ps-${copy.tone}`}>
+          <span className="ps-icon" aria-hidden>
+            {copy.tone === "success" ? "✓" : copy.tone === "failed" ? "!" : ""}
+            {copy.tone === "pending" || copy.tone === "progress" ? (
+              <span className="ps-spinner" />
+            ) : null}
+          </span>
+          <div>
+            <h1>{copy.title}</h1>
+            <p>{copy.body}</p>
+          </div>
+        </header>
+
+        <section className="ps-amount">
+          <div className="ps-amount-main">
+            {formatMoney(payment.localAmount, payment.localCurrency)}
+          </div>
+          <div className="ps-amount-sub">
+            {payment.merchantId ? `Paid to ${payment.merchantId}` : "Payment"}
+            {payment.provider
+              ? ` · via ${payment.provider === "paystack" ? "Paystack" : "Stripe"}`
+              : ""}
+          </div>
+        </section>
+
+        {!failed && (
+          <ol className="ps-steps" aria-label="Payment progress">
+            {STEPS.map((step, i) => {
+              const state =
+                i < done ? "done" : i === done && isLive ? "current" : "todo";
+              return (
+                <li key={step.label} className={`ps-step ps-step-${state}`}>
+                  <span className="ps-dot">
+                    {state === "done" ? "✓" : i + 1}
+                  </span>
+                  <span className="ps-step-label">{step.label}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        <dl className="ps-details">
+          <Row label="Status">
+            {payment.status.replace(/_/g, " ").toLowerCase()}
+          </Row>
+          <Row label="Created">{formatDate(payment.createdAt)}</Row>
+          <Row label="Last updated">{formatDate(payment.updatedAt)}</Row>
+          {payment.providerReference && (
+            <Row label="Reference">
+              <code>{payment.providerReference}</code>{" "}
+              <CopyButton value={payment.providerReference} />
+            </Row>
+          )}
+          {payment.settlementPaymentHash && (
+            <Row label="Transfer ID">
+              <code title={payment.settlementPaymentHash}>
+                {shorten(payment.settlementPaymentHash)}
+              </code>{" "}
+              <CopyButton value={payment.settlementPaymentHash} />
+            </Row>
+          )}
+        </dl>
+
+        {payment.settlementError && (
+          <details className="ps-tech">
+            <summary>Technical details</summary>
+            <pre>{payment.settlementError}</pre>
+          </details>
+        )}
+      </article>
     </div>
   );
 }
