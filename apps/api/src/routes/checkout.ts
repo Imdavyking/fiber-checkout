@@ -11,7 +11,11 @@ import { initializePaystackTransaction } from "../providers/paystack.js";
 import { createStripePaymentIntent } from "../providers/stripe.js";
 import { parseCheckoutInput } from "../validation.js";
 import { quoteShannons } from "../fx/rate.js";
-import { releaseEscrow, cancelEscrow } from "../settlement/settle.js";
+import {
+  releaseEscrow,
+  cancelEscrow,
+  releaseIfAuto,
+} from "../settlement/settle.js";
 import { requireMerchantKey } from "../auth.js";
 
 export const checkoutRoute = new Hono();
@@ -169,12 +173,16 @@ checkoutRoute.get("/v1/payments/:id", async (c) => {
     try {
       const invoice = await merchantNode.getInvoice(payment.invoicePaymentHash);
       if (invoice.status === "Received" || invoice.status === "Paid") {
-        payment =
-          PaymentsStore.transition(
-            payment.id,
-            ["PENDING_FIAT"],
-            "FUNDS_LOCKED",
-          ) ?? payment;
+        // Only the request that wins this transition may auto-release, so
+        // concurrent status polls can't both try to settle the invoice.
+        const locked = PaymentsStore.transition(
+          payment.id,
+          ["PENDING_FIAT"],
+          "FUNDS_LOCKED",
+        );
+        payment = locked
+          ? await releaseIfAuto(locked)
+          : (PaymentsStore.get(payment.id) ?? payment);
       } else if (
         invoice.status === "Expired" ||
         invoice.status === "Cancelled"
@@ -200,33 +208,34 @@ checkoutRoute.get("/v1/payments/:id", async (c) => {
  * treasury's payment in the same action. Only valid from FUNDS_LOCKED.
  * Merchant-only: requires the X-Merchant-API-Key header.
  */
-checkoutRoute.post("/v1/payments/:id/release", requireMerchantKey, async (c) => {
-  const payment = PaymentsStore.get(c.req.param("id"));
-  if (!payment) return c.json({ error: "not_found" }, 404);
-  if (payment.status !== "FUNDS_LOCKED") {
-    return c.json(
-      { error: "wrong_status", status: payment.status },
-      409,
-    );
-  }
-
-  try {
-    const released = await releaseEscrow(payment);
-    if (!released) {
-      return c.json({ error: "already_resolved" }, 409);
+checkoutRoute.post(
+  "/v1/payments/:id/release",
+  requireMerchantKey,
+  async (c) => {
+    const payment = PaymentsStore.get(c.req.param("id"));
+    if (!payment) return c.json({ error: "not_found" }, 404);
+    if (payment.status !== "FUNDS_LOCKED") {
+      return c.json({ error: "wrong_status", status: payment.status }, 409);
     }
-    return c.json(toPublicPayment(released));
-  } catch (err) {
-    console.error(`release failed for ${payment.id}:`, err);
-    return c.json(
-      {
-        error: "release_failed",
-        message: err instanceof Error ? err.message : String(err),
-      },
-      500,
-    );
-  }
-});
+
+    try {
+      const released = await releaseEscrow(payment);
+      if (!released) {
+        return c.json({ error: "already_resolved" }, 409);
+      }
+      return c.json(toPublicPayment(released));
+    } catch (err) {
+      console.error(`release failed for ${payment.id}:`, err);
+      return c.json(
+        {
+          error: "release_failed",
+          message: err instanceof Error ? err.message : String(err),
+        },
+        500,
+      );
+    }
+  },
+);
 
 /**
  * POST /v1/payments/:id/cancel
@@ -240,10 +249,7 @@ checkoutRoute.post("/v1/payments/:id/cancel", requireMerchantKey, async (c) => {
   const payment = PaymentsStore.get(c.req.param("id"));
   if (!payment) return c.json({ error: "not_found" }, 404);
   if (payment.status !== "FUNDS_LOCKED") {
-    return c.json(
-      { error: "wrong_status", status: payment.status },
-      409,
-    );
+    return c.json({ error: "wrong_status", status: payment.status }, 409);
   }
 
   try {

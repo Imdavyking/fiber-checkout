@@ -128,6 +128,15 @@ open):
   that side needs a human, the same as `SETTLEMENT_FAILED` elsewhere in this
   app.
 
+**Auto-release (default).** Set `ESCROW_MODE=auto` (the default) and the API
+calls `release` itself the moment the funds lock: right after the Paystack or
+Stripe webhook confirms the buyer's payment and the treasury's payment reaches
+the merchant's hold invoice. The merchant doesn't have to click anything. If
+that automatic release fails (for example the node is briefly unreachable), the
+payment stays `FUNDS_LOCKED` and the merchant's release button works as a retry.
+Set `ESCROW_MODE=manual` to keep funds in escrow until the merchant (or your
+own fulfillment system) calls `/release` or `/cancel`.
+
 Why this is worth the extra round trip: a plain invoice settles the instant
 it's paid, so "pay the merchant's Fiber invoice" and "the merchant is paid"
 are the same moment — there's no way to use Fiber itself to protect a buyer
@@ -160,8 +169,9 @@ treasury node and confirming the checkout page marked it paid.
 This path reintroduces the wallet requirement that the card and bank path
 avoids, so it is an option for crypto-native buyers, not the main flow. It
 goes through the same hold invoice as the fiat path: the buyer's direct
-payment locks the funds (`FUNDS_LOCKED`), and the merchant still has to call
-`/release` to actually get paid.
+payment locks the funds (`FUNDS_LOCKED`). With the default `ESCROW_MODE=auto`
+the API then releases immediately, the same as the fiat path. In `manual` mode
+the merchant still has to call `/release` to actually get paid.
 
 ## Milestones
 

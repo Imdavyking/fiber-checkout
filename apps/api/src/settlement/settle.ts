@@ -15,9 +15,10 @@ import { PaymentsStore, type Payment } from "../db/payments.js";
  * the treasury's send_payment will NOT resolve to "Success" on its own —
  * the HTLC sits locked until something calls settle_invoice. So instead of
  * waiting for the payment to finish, we poll the merchant's invoice for
- * "Received" (funds have arrived and are locked) and stop there. Finishing
- * the payment is a separate, explicit step: releaseEscrow() or cancelEscrow()
- * below.
+ * "Received" (funds have arrived and are locked). Finishing the payment is a
+ * separate step: releaseEscrow() or cancelEscrow() below. With ESCROW_MODE=auto
+ * (the default) releaseIfAuto() calls releaseEscrow() right after the lock; in
+ * "manual" mode it waits for the merchant.
  *
  * Failure handling:
  *  - send_payment throws before a hash exists: nothing was sent, so the payment
@@ -49,13 +50,19 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
     );
   }
 
+  let locked: Payment | null;
   try {
     await waitForHoldInvoiceLocked(claimed.invoicePaymentHash, {
       timeoutMs: 45_000,
     });
-    return PaymentsStore.transition(claimed.id, ["SETTLING"], "FUNDS_LOCKED", {
-      settlementPaymentHash: claimed.invoicePaymentHash,
-    });
+    locked = PaymentsStore.transition(
+      claimed.id,
+      ["SETTLING"],
+      "FUNDS_LOCKED",
+      {
+        settlementPaymentHash: claimed.invoicePaymentHash,
+      },
+    );
   } catch (err) {
     return PaymentsStore.transition(
       claimed.id,
@@ -66,6 +73,41 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
         settlementError: `Hold invoice never reached Received: ${errorMessage(err)} | treasury: ${await describeNode(treasuryNode)}`,
       },
     );
+  }
+
+  // Outside the try above on purpose: a failed release must not be recorded as
+  // a failed settlement. The funds are safely locked either way.
+  return locked ? releaseIfAuto(locked) : null;
+}
+
+/**
+ * ESCROW_MODE controls what happens once funds are locked:
+ *  - "auto" (default): release immediately. The fiat webhook (or the buyer's
+ *    own CKB payment) already proves the buyer has paid, so the merchant is
+ *    paid right away.
+ *  - "manual": leave the payment in FUNDS_LOCKED until the merchant calls
+ *    POST /v1/payments/:id/release (or /cancel).
+ */
+export function autoReleaseEnabled(): boolean {
+  return (process.env.ESCROW_MODE ?? "auto").trim().toLowerCase() !== "manual";
+}
+
+/**
+ * Releases a just-locked payment when ESCROW_MODE is "auto". Never throws: if
+ * the release fails (node unreachable, etc.) the payment stays FUNDS_LOCKED, so
+ * the merchant's release button still works as a retry. Returns the updated
+ * payment, or the input payment unchanged when nothing was released.
+ */
+export async function releaseIfAuto(payment: Payment): Promise<Payment> {
+  if (!autoReleaseEnabled()) return payment;
+  try {
+    return (await releaseEscrow(payment)) ?? payment;
+  } catch (err) {
+    console.error(
+      `auto-release failed for ${payment.id}; left in FUNDS_LOCKED for manual release:`,
+      err,
+    );
+    return payment;
   }
 }
 
@@ -130,7 +172,9 @@ async function waitForHoldInvoiceLocked(
     }
     await new Promise((r) => setTimeout(r, intervalMs));
   }
-  throw new Error(`Timed out waiting for invoice ${paymentHash} to be Received`);
+  throw new Error(
+    `Timed out waiting for invoice ${paymentHash} to be Received`,
+  );
 }
 
 function errorMessage(err: unknown): string {

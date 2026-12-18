@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 // Point the store at a throwaway file before importing it.
 const dir = mkdtempSync(join(tmpdir(), "fiber-checkout-test-"));
 process.env.DATABASE_PATH = join(dir, "payments.json");
-const { PaymentsStore, toPublicPayment } = await import("../src/db/payments.js");
+const { PaymentsStore, toPublicPayment } =
+  await import("../src/db/payments.js");
 const { parseCheckoutInput } = await import("../src/validation.js");
 const { generatePreimage } = await import("../src/fiber/preimage.js");
 
@@ -30,17 +31,28 @@ function makePayment(id: string) {
 
 test("transition succeeds only from an allowed status", () => {
   makePayment("p1");
-  const first = PaymentsStore.transition("p1", ["PENDING_FIAT"], "FIAT_CONFIRMED");
+  const first = PaymentsStore.transition(
+    "p1",
+    ["PENDING_FIAT"],
+    "FIAT_CONFIRMED",
+  );
   assert.equal(first?.status, "FIAT_CONFIRMED");
 
   // A second attempt from PENDING_FIAT must be refused: this is the duplicate-webhook case.
-  const second = PaymentsStore.transition("p1", ["PENDING_FIAT"], "FIAT_CONFIRMED");
+  const second = PaymentsStore.transition(
+    "p1",
+    ["PENDING_FIAT"],
+    "FIAT_CONFIRMED",
+  );
   assert.equal(second, null);
   assert.equal(PaymentsStore.get("p1")?.status, "FIAT_CONFIRMED");
 });
 
 test("transition returns null for a missing payment", () => {
-  assert.equal(PaymentsStore.transition("nope", ["PENDING_FIAT"], "FIAT_CONFIRMED"), null);
+  assert.equal(
+    PaymentsStore.transition("nope", ["PENDING_FIAT"], "FIAT_CONFIRMED"),
+    null,
+  );
 });
 
 test("state survives a reload from disk", () => {
@@ -254,4 +266,53 @@ test("release and cancel routes are gated by the merchant key", async () => {
     });
     assert.equal(res.status, 401, `${action} must require the key`);
   }
+});
+
+// --- auto-release once funds are locked ---
+const { autoReleaseEnabled, releaseIfAuto } =
+  await import("../src/settlement/settle.js");
+
+function lockedPayment(id: string) {
+  const now = new Date().toISOString();
+  return PaymentsStore.create({
+    id,
+    merchantId: "m1",
+    localCurrency: "NGN",
+    localAmount: 500000,
+    udtAmountBaseUnits: "1000000",
+    invoiceAddress: "fibt1...",
+    invoicePaymentHash: `hash-${id}`,
+    provider: "paystack",
+    status: "FUNDS_LOCKED",
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+test("ESCROW_MODE defaults to auto and only 'manual' turns auto-release off", () => {
+  delete process.env.ESCROW_MODE;
+  assert.equal(autoReleaseEnabled(), true);
+  process.env.ESCROW_MODE = "auto";
+  assert.equal(autoReleaseEnabled(), true);
+  process.env.ESCROW_MODE = " Manual ";
+  assert.equal(autoReleaseEnabled(), false);
+  delete process.env.ESCROW_MODE;
+});
+
+test("releaseIfAuto leaves the payment locked in manual mode", async () => {
+  process.env.ESCROW_MODE = "manual";
+  const locked = lockedPayment("p-auto-manual");
+  const result = await releaseIfAuto(locked);
+  assert.equal(result.status, "FUNDS_LOCKED");
+  assert.equal(PaymentsStore.get("p-auto-manual")?.status, "FUNDS_LOCKED");
+  delete process.env.ESCROW_MODE;
+});
+
+test("a failed auto-release keeps the payment FUNDS_LOCKED for manual retry", async () => {
+  delete process.env.ESCROW_MODE; // auto
+  // No holdPreimage on record, so releaseEscrow throws before touching the node.
+  const locked = lockedPayment("p-auto-fails");
+  const result = await releaseIfAuto(locked);
+  assert.equal(result.status, "FUNDS_LOCKED");
+  assert.equal(PaymentsStore.get("p-auto-fails")?.status, "FUNDS_LOCKED");
 });
