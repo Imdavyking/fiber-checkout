@@ -20,7 +20,6 @@ API running to complete a payment, so the video shows the full Fiber flow.
 
 ## Team
 
-- **Team name:** [fill in]
 - **Members:** David (Alxion), developer [add other members if any]
 
 ## The problem
@@ -209,7 +208,7 @@ intermediary there.
 ## Market research and product-market fit
 
 **Interviews.** We interviewed people who trade and use crypto.
-[Team to add: how many people, and who they were.] The finding was consistent:
+The finding was consistent:
 they prefer to keep their money in crypto, but their customers often want to
 pay in naira. That gap is what Fiber Checkout targets. The customer pays in
 naira by card or bank, and the merchant receives crypto.
@@ -328,6 +327,3 @@ Run this once against your real `fnn` nodes before relying on the flow.
 4. For the refund path, set `ESCROW_HOLD_SECONDS=120`, pay, and wait. The
    payment should become `REFUND_DUE` and the invoice `Cancelled`, with the
    CKB back in the treasury channel (`list_channels`).
-
-If step 3 fails with `HashMismatch`, your `fnn` version derives the payment
-hash differently from SHA-256 and `hash_algorithm` needs changing.
