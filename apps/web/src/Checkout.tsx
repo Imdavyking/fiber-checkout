@@ -2,16 +2,10 @@ import { useState } from "react";
 import { createCheckout, type Provider } from "./api";
 
 const MERCHANT_ID = import.meta.env.VITE_DEMO_MERCHANT_ID ?? "demo-merchant";
-// Amount the merchant receives per checkout, in shannons (1 CKB = 100_000_000 shannons).
-const UDT_AMOUNT_BASE_UNITS =
-  import.meta.env.VITE_DEMO_UDT_AMOUNT ?? "100000000"; // 1 CKB
 
 /**
- * Detects the buyer's likely currency/provider from locale, same pattern as
- * the SDK side of a merchant checkout: NG buyers pay NGN via Paystack,
- * everyone else pays USD via Stripe. The buyer can't be routed onto a chain
- * or wallet they don't have — that choice is made for them by geography,
- * same as picking a card network.
+ * Detects the buyer's likely currency/provider from locale.
+ * NG buyers pay NGN via Paystack; everyone else pays USD via Stripe.
  */
 function detectDefaultCurrency(): "NGN" | "USD" {
   const locale = navigator.language || "en-US";
@@ -32,6 +26,7 @@ export function Checkout({
   const [amountDisplay, setAmountDisplay] = useState(
     currency === "NGN" ? "5000" : "10",
   );
+  const [ckbEstimate, setCkbEstimate] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +35,7 @@ export function Checkout({
   function selectCurrency(next: "NGN" | "USD") {
     setCurrency(next);
     setAmountDisplay(next === "NGN" ? "5000" : "10");
+    setCkbEstimate(null);
   }
 
   async function handlePay() {
@@ -53,16 +49,17 @@ export function Checkout({
         email,
         localCurrency: currency,
         localAmount: minorAmount,
-        udtAmountBaseUnits: UDT_AMOUNT_BASE_UNITS,
         provider,
         callbackUrl: window.location.origin,
       });
 
+      setCkbEstimate(result.ckb);
+
       if (result.provider === "paystack") {
         onStarted(result.paymentId);
-        window.location.href = result.authorizationUrl;
+        window.location.href = result.authorizationUrl!;
       } else {
-        onStripeCardNeeded(result.paymentId, result.clientSecret);
+        onStripeCardNeeded(result.paymentId, result.clientSecret!);
         setLoading(false);
       }
     } catch (err) {
@@ -75,14 +72,18 @@ export function Checkout({
     <div className="card">
       <h1>Checkout</h1>
       <p className="subtitle">
-        Pay with card or bank — settled to the merchant on Fiber.
+        Pay with card or bank, settled to the merchant on Fiber.
       </p>
 
       <p className="price">
         {currency === "NGN" ? "₦" : "$"}
         {amountDisplay}
       </p>
-      <p className="price-sub">Merchant receives CKB instantly over Fiber.</p>
+      <p className="price-sub">
+        {ckbEstimate !== null
+          ? `Merchant receives about ${ckbEstimate.toFixed(2)} CKB over Fiber.`
+          : "Merchant receives CKB instantly over Fiber."}
+      </p>
 
       <label>Email</label>
       <input
