@@ -78,11 +78,11 @@ Never reuse these on mainnet. Do this separately for `merchant-node` and
 ```bash
 # terminal 1
 cd infra/fnn/merchant-node
-FIBER_SECRET_KEY_PASSWORD='replace-me' RUST_LOG=info fnn -c config.yml -d .
+FIBER_SECRET_KEY_PASSWORD='replace-me' RUST_LOG=info ~/fiber-release/bin/fnn -c config.yml -d .
 
 # terminal 2
 cd infra/fnn/treasury-node
-FIBER_SECRET_KEY_PASSWORD='replace-me' RUST_LOG=info fnn -c config.yml -d .
+FIBER_SECRET_KEY_PASSWORD='replace-me' RUST_LOG=info ~/fiber-release/bin/fnn -c config.yml -d .
 ```
 
 On WSL, if `fnn` complains about key permissions, copy the node folders into
