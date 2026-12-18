@@ -1,12 +1,14 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
+import "dotenv/config";
 import { checkoutRoute } from "./routes/checkout.js";
 import { paystackWebhook } from "./routes/webhooks/paystack.js";
 import { stripeWebhook } from "./routes/webhooks/stripe.js";
-import "dotenv/config";
-
 
 const app = new Hono();
+
+app.use("*", cors({ origin: "*" }));
 
 app.route("/", checkoutRoute);
 app.route("/", paystackWebhook);
