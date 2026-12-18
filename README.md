@@ -19,9 +19,7 @@ API running to complete a payment, so the video shows the full Fiber flow.
 ## Team
 
 - **Team name:** [Xavier]
-- **Members:** David (Davyking)
-
-## The problem
+- **Members:** David (Alxion)
 
 A merchant who wants to sell goods or services in another country has two
 options, and both have problems:
@@ -46,9 +44,10 @@ example, freelancers and digital-goods or service sellers in the Nervos and
 CKB community who want to sell to customers in other countries and be paid in
 CKB, without asking those customers to use crypto.
 
-This is a hypothesis we have not validated yet. We have not interviewed
-merchants, and we have no evidence yet on how many want to be paid in CKB
-rather than local currency. The first goal is to test that.
+Our interviews with people who trade and use crypto support this: they prefer
+to keep their money in crypto, while their customers often pay in naira. We
+have not run a pilot yet, so we don't know how many would switch their
+checkout. The first goal is to test that.
 
 **How we would reach them:**
 
@@ -143,9 +142,16 @@ intermediary there.
 
 ## Market research and product-market fit
 
-We have not done primary research. We have not interviewed merchants or run a
-pilot, so product-market fit is unproven. What we have is background evidence
-and a clear list of what we still need to learn.
+**Interviews.** We interviewed people who trade and use crypto.
+[Team to add: how many people, and who they were.] The finding was consistent:
+they prefer to keep their money in crypto, but their customers often want to
+pay in naira. That gap is what Fiber Checkout targets. The customer pays in
+naira by card or bank, and the merchant receives crypto.
+
+**What we haven't done.** We have not run a pilot, so we don't yet know how
+many of these people would move their checkout to this product. Product-market
+fit is not proven. The rest of this section gives background evidence and a
+list of what we still need to learn.
 
 **Background evidence**
 
@@ -166,8 +172,8 @@ and a clear list of what we still need to learn.
 
 **What we still need to learn**
 
-- Whether merchants in the CKB community want to be paid in CKB or a
-  stablecoin for cross-border sales, and why.
+- Whether the people we interviewed prefer to be paid in CKB or a
+  stablecoin, and how many would actually switch their checkout.
 - Whether instant settlement matters enough to them to change how they take
   payments.
 - Whether a merchant who receives CKB can cash it out where they live.
