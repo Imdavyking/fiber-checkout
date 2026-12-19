@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  getPayment,
-  releasePayment,
-  cancelPayment,
-  type PaymentStatus as BasePayment,
-} from "./api";
+import { getPayment, type PaymentStatus as BasePayment } from "./api";
 import "./PaymentStatus.css";
 
 /** Fields the API returns beyond the minimal shape in api.ts. */
@@ -61,7 +56,7 @@ const COPY: Record<string, { tone: string; title: string; body: string }> = {
   FUNDS_LOCKED: {
     tone: "progress",
     title: "Funds locked in escrow",
-    body: "The payment is locked, not spent. It releases to the merchant once fulfillment is confirmed — or returns to escrow's sender if cancelled.",
+    body: "The payment is locked, not spent. It releases to the merchant once the order is fulfilled, or returns to the sender if the merchant cancels.",
   },
   SETTLED: {
     tone: "success",
@@ -156,9 +151,6 @@ export function PaymentStatus({
 }) {
   const [payment, setPayment] = useState<Payment | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [escrowBusy, setEscrowBusy] = useState(false);
-  const [escrowError, setEscrowError] = useState<string | null>(null);
-
   useEffect(() => {
     let stopped = false;
     let attempts = 0;
@@ -185,30 +177,6 @@ export function PaymentStatus({
       stopped = true;
     };
   }, [paymentId]);
-
-  async function handleRelease() {
-    setEscrowBusy(true);
-    setEscrowError(null);
-    try {
-      setPayment(await releasePayment(paymentId));
-    } catch (err) {
-      setEscrowError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setEscrowBusy(false);
-    }
-  }
-
-  async function handleCancel() {
-    setEscrowBusy(true);
-    setEscrowError(null);
-    try {
-      setPayment(await cancelPayment(paymentId));
-    } catch (err) {
-      setEscrowError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setEscrowBusy(false);
-    }
-  }
 
   if (error) {
     return (
@@ -341,32 +309,15 @@ export function PaymentStatus({
         {payment.status === "FUNDS_LOCKED" && (
           <section className="px-6 pb-6">
             <p className="mb-2 text-sm text-gray-500">
-              Funds are locked, not yet paid out. In production this would
-              release automatically once fulfillment is confirmed (shipment,
-              delivery, a merchant dashboard action) — here, trigger it
-              directly:
+              Funds are locked, not yet paid out. The merchant releases them
+              once your order is fulfilled.
             </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={escrowBusy}
-                onClick={handleRelease}
-                className="flex-1 cursor-pointer rounded-lg bg-green-600 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
-              >
-                {escrowBusy ? "Working…" : "Release to merchant"}
-              </button>
-              <button
-                type="button"
-                disabled={escrowBusy}
-                onClick={handleCancel}
-                className="flex-1 cursor-pointer rounded-lg border border-gray-300 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-              >
-                {escrowBusy ? "Working…" : "Cancel escrow"}
-              </button>
-            </div>
-            {escrowError && (
-              <p className="mt-2 text-sm text-red-600">{escrowError}</p>
-            )}
+            <a
+              href={`#/merchant?payment=${encodeURIComponent(paymentId)}`}
+              className="text-sm font-semibold text-blue-600 hover:underline"
+            >
+              Open the merchant view (demo) →
+            </a>
           </section>
         )}
 

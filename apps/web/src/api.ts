@@ -55,25 +55,32 @@ export async function getPayment(id: string): Promise<PaymentStatus> {
   return parseOrThrow<PaymentStatus>(res);
 }
 
+const MERCHANT_KEY_HEADER = "x-merchant-api-key";
+
 /**
  * Releases escrow: reveals the hold invoice's preimage, paying the merchant.
- * Stands in for whatever confirms fulfillment in a real deployment (a
- * merchant dashboard action, a delivery webhook) — here it's a button, since
- * this demo has no separate merchant side.
+ * Merchant-only: the API rejects it without the merchant API key. The key is
+ * typed in on the merchant page at runtime and never baked into the bundle.
  */
-export async function releasePayment(id: string): Promise<PaymentStatus> {
+export async function releasePayment(
+  id: string,
+  merchantKey: string,
+): Promise<PaymentStatus> {
   const res = await fetch(
     `${API_URL}/v1/payments/${encodeURIComponent(id)}/release`,
-    { method: "POST" },
+    { method: "POST", headers: { [MERCHANT_KEY_HEADER]: merchantKey } },
   );
   return parseOrThrow<PaymentStatus>(res);
 }
 
-/** Cancels escrow: unwinds the hold invoice, returning locked CKB to the treasury. */
-export async function cancelPayment(id: string): Promise<PaymentStatus> {
+/** Cancels escrow: unwinds the hold invoice, returning locked CKB to the treasury. Merchant-only. */
+export async function cancelPayment(
+  id: string,
+  merchantKey: string,
+): Promise<PaymentStatus> {
   const res = await fetch(
     `${API_URL}/v1/payments/${encodeURIComponent(id)}/cancel`,
-    { method: "POST" },
+    { method: "POST", headers: { [MERCHANT_KEY_HEADER]: merchantKey } },
   );
   return parseOrThrow<PaymentStatus>(res);
 }

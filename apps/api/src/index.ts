@@ -8,7 +8,14 @@ import { stripeWebhook } from "./routes/webhooks/stripe.js";
 
 const app = new Hono();
 
-app.use("*", cors({ origin: "*" }));
+app.use(
+  "*",
+  cors({
+    origin: "*",
+    allowHeaders: ["content-type", "x-merchant-api-key"],
+    allowMethods: ["GET", "POST", "OPTIONS"],
+  }),
+);
 
 app.route("/", checkoutRoute);
 app.route("/", paystackWebhook);

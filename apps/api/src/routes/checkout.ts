@@ -12,6 +12,7 @@ import { createStripePaymentIntent } from "../providers/stripe.js";
 import { parseCheckoutInput } from "../validation.js";
 import { quoteShannons } from "../fx/rate.js";
 import { releaseEscrow, cancelEscrow } from "../settlement/settle.js";
+import { requireMerchantKey } from "../auth.js";
 
 export const checkoutRoute = new Hono();
 
@@ -197,8 +198,9 @@ checkoutRoute.get("/v1/payments/:id", async (c) => {
  * shipped, service delivered, buyer confirmed receipt — whatever the product
  * decides). Reveals the preimage, which pays the merchant and finalizes the
  * treasury's payment in the same action. Only valid from FUNDS_LOCKED.
+ * Merchant-only: requires the X-Merchant-API-Key header.
  */
-checkoutRoute.post("/v1/payments/:id/release", async (c) => {
+checkoutRoute.post("/v1/payments/:id/release", requireMerchantKey, async (c) => {
   const payment = PaymentsStore.get(c.req.param("id"));
   if (!payment) return c.json({ error: "not_found" }, 404);
   if (payment.status !== "FUNDS_LOCKED") {
@@ -232,8 +234,9 @@ checkoutRoute.post("/v1/payments/:id/release", async (c) => {
  * the locked CKB to the treasury. The fiat charge already cleared, so this
  * does not refund the buyer automatically — see ESCROW_CANCELLED handling
  * in the README. Only valid from FUNDS_LOCKED.
+ * Merchant-only: requires the X-Merchant-API-Key header.
  */
-checkoutRoute.post("/v1/payments/:id/cancel", async (c) => {
+checkoutRoute.post("/v1/payments/:id/cancel", requireMerchantKey, async (c) => {
   const payment = PaymentsStore.get(c.req.param("id"));
   if (!payment) return c.json({ error: "not_found" }, 404);
   if (payment.status !== "FUNDS_LOCKED") {

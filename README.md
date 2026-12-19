@@ -111,7 +111,10 @@ the merchant node will accept and lock an incoming payment (status
 `Received`), but cannot settle it on its own.
 
 Two explicit actions resolve it, and only this API can trigger either one,
-because only this API holds the preimage:
+because only this API holds the preimage. Both are merchant-only: they require
+the `X-Merchant-API-Key` header to match `MERCHANT_API_KEY` (the API returns
+`401` otherwise, and `503` if the key isn't configured, so it never fails
+open):
 
 - **`POST /v1/payments/:id/release`** — reveals the preimage via
   `settle_invoice`. This pays the merchant and finalizes the treasury's
@@ -186,10 +189,11 @@ asset instead of CKB, which removes most of the price risk. This needs:
 - Card and bank payments poll the status page for about 2 minutes. CKB-direct
   payments poll for about 16 minutes, just past the invoice's 15-minute life.
   After that the page needs a refresh.
-- `/release` and `/cancel` are plain, unauthenticated API calls today — in
-  production these need to be gated behind merchant auth (or an automated
-  fulfillment trigger), since whoever can call them controls whether the
-  merchant gets paid.
+- `/release` and `/cancel` are gated by a single shared merchant API key
+  (`X-Merchant-API-Key`). That is enough for one merchant; with several
+  merchants each needs its own key (or real auth) tied to its `merchantId`,
+  and production should rotate keys and ideally add an automated fulfillment
+  trigger instead of a human clicking a button.
 - `ESCROW_CANCELLED` does not trigger a fiat refund automatically; that is a
   manual step today, the same as `SETTLEMENT_FAILED`.
 
@@ -280,6 +284,7 @@ infra/
    ```bash
    cd apps/api
    cp .env.example .env   # fill in MERCHANT_FNN_RPC_URL, TREASURY_FNN_RPC_URL,
+                           # MERCHANT_API_KEY (openssl rand -hex 32),
                            # PAYSTACK_SECRET_KEY,
                            # STRIPE_WEBHOOK_SECRET, STRIPE_SECRET_KEY
    yarn install
@@ -302,18 +307,23 @@ infra/
    Open the printed localhost URL, pick a currency, pay, and watch the
    status screen move from `PENDING_FIAT` → `FIAT_CONFIRMED` → `SETTLING` →
    `FUNDS_LOCKED` as the treasury locks funds into the merchant's hold
-   invoice. From there, call the escrow endpoint yourself to finish the
-   demo:
+   invoice. To finish the demo, open the merchant view: the status page links to
+   it, or go to `#/merchant` (for example `http://localhost:5173/#/merchant`),
+   enter the `MERCHANT_API_KEY` from your API `.env`, and click **Mark
+   fulfilled**. The payment moves to `SETTLED`. **Cancel order** takes the other
+   branch and moves it to `ESCROW_CANCELLED`. The key is typed in at runtime and
+   kept in `sessionStorage` only, so it is never part of the public web bundle.
+
+   The same actions from the command line:
 
    ```bash
-   # pay the merchant and finalize the treasury's payment
-   curl -X POST http://localhost:8787/v1/payments/<id>/release
+   curl -X POST http://localhost:8787/v1/payments/<id>/release \
+     -H "X-Merchant-API-Key: $MERCHANT_API_KEY"
 
-   # or, to see the other branch: unwind the hold invoice instead
-   curl -X POST http://localhost:8787/v1/payments/<id>/cancel
+   curl -X POST http://localhost:8787/v1/payments/<id>/cancel \
+     -H "X-Merchant-API-Key: $MERCHANT_API_KEY"
    ```
 
-   `release` moves the payment to `SETTLED`; `cancel` moves it to
-   `ESCROW_CANCELLED`. In a real deployment, whatever marks the order
-   fulfilled (a merchant dashboard action, a delivery-confirmation webhook,
-   etc.) would call `/release` instead of a human running curl.
+   In a real deployment, whatever marks the order fulfilled (a merchant
+   dashboard action, a delivery-confirmation webhook, etc.) would call
+   `/release` instead of a person clicking a button.

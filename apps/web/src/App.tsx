@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Checkout } from "./Checkout";
 import { PaymentStatus } from "./PaymentStatus";
 import { StripeCardForm } from "./StripeCardForm";
+import { MerchantPage } from "./MerchantPage";
 
 const SESSION_KEY = "paymentId";
 
@@ -22,7 +23,19 @@ function writeStoredPaymentId(id: string | null) {
   }
 }
 
+function isMerchantRoute() {
+  return window.location.hash.startsWith("#/merchant");
+}
+
 export function App() {
+  // Hash routing keeps the demo working on static hosts with no rewrite rules.
+  const [merchantView, setMerchantView] = useState(isMerchantRoute);
+  useEffect(() => {
+    const onHash = () => setMerchantView(isMerchantRoute());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   const [paymentId, setPaymentId] = useState<string | null>(
     readStoredPaymentId,
   );
@@ -38,6 +51,8 @@ export function App() {
     setStripeSecret(null);
     setPaymentId(null);
   }
+
+  if (merchantView) return <MerchantPage />;
 
   // Card payment waiting for the buyer to confirm it on the page.
   if (paymentId && stripeSecret) {
