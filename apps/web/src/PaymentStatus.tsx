@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { getPayment, type PaymentStatus as BasePayment } from "./api";
+import {
+  getPayment,
+  releasePayment,
+  cancelPayment,
+  type PaymentStatus as BasePayment,
+} from "./api";
 import "./PaymentStatus.css";
 
 /** Fields the API returns beyond the minimal shape in api.ts. */
@@ -14,22 +19,27 @@ interface Payment extends BasePayment {
   updatedAt?: string;
 }
 
-const FINAL = ["SETTLED", "SETTLEMENT_FAILED", "EXPIRED"];
+// FUNDS_LOCKED is deliberately not final: the payment is live in escrow and
+// waiting on an explicit /release or /cancel call, not on anything Fiber
+// will resolve by itself.
+const FINAL = ["SETTLED", "SETTLEMENT_FAILED", "EXPIRED", "ESCROW_CANCELLED"];
 
 const STEPS = [
   { label: "Payment received" },
   { label: "Bank confirmed" },
-  { label: "Paying merchant" },
+  { label: "Funds locked (escrow)" },
   { label: "Merchant paid" },
 ];
 
 /** How many steps are complete for each status (failed/expired handled separately). */
 const PROGRESS: Record<string, number> = {
   PENDING_FIAT: 0,
-  FIAT_CONFIRMED: 2,
-  SETTLING: 3,
+  FIAT_CONFIRMED: 2, // bank confirmed; now locking funds (step 2 current)
+  SETTLING: 2, // still locking funds
+  FUNDS_LOCKED: 3, // funds locked; now awaiting release (step 3 current)
   SETTLED: 4,
-  SETTLEMENT_FAILED: 3,
+  SETTLEMENT_FAILED: 2,
+  ESCROW_CANCELLED: 3,
 };
 
 const COPY: Record<string, { tone: string; title: string; body: string }> = {
@@ -41,12 +51,17 @@ const COPY: Record<string, { tone: string; title: string; body: string }> = {
   FIAT_CONFIRMED: {
     tone: "progress",
     title: "Payment confirmed",
-    body: "Your payment cleared. Sending funds to the merchant now.",
+    body: "Your payment cleared. Locking funds into the merchant's hold invoice now.",
   },
   SETTLING: {
     tone: "progress",
-    title: "Settling",
-    body: "Sending funds to the merchant now.",
+    title: "Locking funds",
+    body: "Sending funds into escrow now.",
+  },
+  FUNDS_LOCKED: {
+    tone: "progress",
+    title: "Funds locked in escrow",
+    body: "The payment is locked, not spent. It releases to the merchant once fulfillment is confirmed — or returns to escrow's sender if cancelled.",
   },
   SETTLED: {
     tone: "success",
@@ -62,6 +77,11 @@ const COPY: Record<string, { tone: string; title: string; body: string }> = {
     tone: "failed",
     title: "Payment expired",
     body: "This payment request has expired. Please start a new checkout.",
+  },
+  ESCROW_CANCELLED: {
+    tone: "failed",
+    title: "Payment cancelled",
+    body: "The hold was released back without paying the merchant. If you were charged, our team will issue a refund.",
   },
 };
 
@@ -136,6 +156,8 @@ export function PaymentStatus({
 }) {
   const [payment, setPayment] = useState<Payment | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [escrowBusy, setEscrowBusy] = useState(false);
+  const [escrowError, setEscrowError] = useState<string | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -163,6 +185,30 @@ export function PaymentStatus({
       stopped = true;
     };
   }, [paymentId]);
+
+  async function handleRelease() {
+    setEscrowBusy(true);
+    setEscrowError(null);
+    try {
+      setPayment(await releasePayment(paymentId));
+    } catch (err) {
+      setEscrowError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setEscrowBusy(false);
+    }
+  }
+
+  async function handleCancel() {
+    setEscrowBusy(true);
+    setEscrowError(null);
+    try {
+      setPayment(await cancelPayment(paymentId));
+    } catch (err) {
+      setEscrowError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setEscrowBusy(false);
+    }
+  }
 
   if (error) {
     return (
@@ -203,7 +249,9 @@ export function PaymentStatus({
       });
   const done = PROGRESS[payment.status] ?? 0;
   const failed =
-    payment.status === "SETTLEMENT_FAILED" || payment.status === "EXPIRED";
+    payment.status === "SETTLEMENT_FAILED" ||
+    payment.status === "EXPIRED" ||
+    payment.status === "ESCROW_CANCELLED";
   const isLive = !FINAL.includes(payment.status);
 
   return (
@@ -287,6 +335,38 @@ export function PaymentStatus({
             <div className="mt-2 text-right">
               <CopyButton value={payment.invoiceAddress} />
             </div>
+          </section>
+        )}
+
+        {payment.status === "FUNDS_LOCKED" && (
+          <section className="px-6 pb-6">
+            <p className="mb-2 text-sm text-gray-500">
+              Funds are locked, not yet paid out. In production this would
+              release automatically once fulfillment is confirmed (shipment,
+              delivery, a merchant dashboard action) — here, trigger it
+              directly:
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={escrowBusy}
+                onClick={handleRelease}
+                className="flex-1 cursor-pointer rounded-lg bg-green-600 py-3 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+              >
+                {escrowBusy ? "Working…" : "Release to merchant"}
+              </button>
+              <button
+                type="button"
+                disabled={escrowBusy}
+                onClick={handleCancel}
+                className="flex-1 cursor-pointer rounded-lg border border-gray-300 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                {escrowBusy ? "Working…" : "Cancel escrow"}
+              </button>
+            </div>
+            {escrowError && (
+              <p className="mt-2 text-sm text-red-600">{escrowError}</p>
+            )}
           </section>
         )}
 
