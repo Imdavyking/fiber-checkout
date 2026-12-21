@@ -139,6 +139,11 @@ export class FiberClient {
             : undefined,
         udt_type_script: opts.udtTypeScript,
         payment_hash: opts.paymentHash,
+        // fnn defaults to ckb_hash (blake2b-256) when this is omitted, and
+        // settle_invoice then rejects our preimage with "Hash mismatch" because
+        // fiber/preimage.ts derives payment_hash with SHA-256. Only needed for
+        // hold invoices, where we supply the hash ourselves.
+        hash_algorithm: opts.paymentHash ? "sha256" : undefined,
       },
     ]);
   }
