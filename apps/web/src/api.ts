@@ -1,4 +1,4 @@
-export type Provider = "paystack" | "stripe";
+export type Provider = "paystack" | "stripe" | "ckb";
 
 export interface CheckoutRequest {
   merchantId: string;
@@ -17,6 +17,8 @@ export interface CheckoutResponse {
   provider: Provider;
   authorizationUrl?: string;
   clientSecret?: string;
+  /** Card/bank payments only: secret kept in the buyer's browser. It authorises "I got it" and shows the delivery code. */
+  buyerToken?: string;
 }
 
 export interface PaymentStatus {
@@ -24,6 +26,10 @@ export interface PaymentStatus {
   status: string;
   settlementError?: string;
   settlementPaymentHash?: string;
+  /** Present for escrowed card/bank payments. */
+  escrow?: { holdExpiresAt: string; lockedAt?: string; releasedBy?: "buyer" | "delivery_code" };
+  /** Only returned to the buyer (requests carrying their token). */
+  deliveryCode?: string;
 }
 
 const API_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8787";
@@ -50,9 +56,39 @@ export async function createCheckout(
   return parseOrThrow<CheckoutResponse>(res);
 }
 
-export async function getPayment(id: string): Promise<PaymentStatus> {
-  const res = await fetch(`${API_URL}/v1/payments/${encodeURIComponent(id)}`);
+export async function getPayment(id: string, buyerToken?: string): Promise<PaymentStatus> {
+  const res = await fetch(`${API_URL}/v1/payments/${encodeURIComponent(id)}`, {
+    headers: buyerToken ? { "x-buyer-token": buyerToken } : undefined,
+  });
   return parseOrThrow<PaymentStatus>(res);
+}
+
+/**
+ * Release the escrow to the merchant. The buyer passes their token ("I got it");
+ * the courier or merchant passes the 6-digit delivery code.
+ */
+export async function confirmPayment(
+  id: string,
+  opts: { token?: string; code?: string },
+): Promise<PaymentStatus> {
+  const res = await fetch(`${API_URL}/v1/payments/${encodeURIComponent(id)}/confirm`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(opts.token ? { "x-buyer-token": opts.token } : {}),
+    },
+    body: JSON.stringify(opts.code ? { code: opts.code } : {}),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) return body as PaymentStatus;
+
+  if (body.error === "invalid_code") {
+    throw new Error(`That code is wrong. ${body.attemptsLeft ?? 0} tries left.`);
+  }
+  if (res.status === 429) throw new Error("Too many wrong codes. Ask the buyer to confirm delivery instead.");
+  if (res.status === 409) throw new Error("This payment can't be released right now. Refresh to see its status.");
+  if (res.status === 502) throw new Error("The release didn't go through. Please try again.");
+  throw new Error(body.message ?? body.error ?? `HTTP ${res.status}`);
 }
 
 export async function getQuote(

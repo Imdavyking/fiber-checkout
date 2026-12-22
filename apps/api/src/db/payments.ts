@@ -24,9 +24,26 @@ export type PaymentStatus =
   | "PENDING_FIAT" // invoice created, waiting on Paystack/Stripe to confirm
   | "FIAT_CONFIRMED" // provider confirmed the charge; settlement not yet started
   | "SETTLING" // treasury payment has been sent; awaiting its final status
+  | "IN_ESCROW" // treasury's CKB is locked on the merchant's node (hold invoice Received); waiting for delivery
+  | "RELEASING" // delivery confirmed; preimage revealed, waiting for the merchant's invoice to read Paid
+  | "REFUND_DUE" // hold cancelled or expired; CKB went back to the treasury, the buyer's fiat must be refunded
   | "SETTLED" // treasury's Fiber payment to the merchant succeeded
   | "SETTLEMENT_FAILED" // fiat cleared but the Fiber payment did not succeed; needs manual payout
   | "EXPIRED";
+
+/**
+ * The "envelope". Server-side secrets: never return this object to a client as is,
+ * use toPublicPayment().
+ */
+export interface Escrow {
+  preimage: string; // SECRET: whoever holds it can release the CKB to the merchant
+  buyerTokenHash: string; // sha256 of the token only the buyer holds ("I got it")
+  deliveryCode: string; // 6 digits the buyer gives the courier or merchant
+  codeAttempts: number; // wrong delivery-code guesses so far
+  holdExpiresAt: string; // after this the platform cancels the hold and the buyer is refunded
+  lockedAt?: string;
+  releasedBy?: "buyer" | "delivery_code";
+}
 
 export interface Payment {
   id: string;
@@ -36,13 +53,30 @@ export interface Payment {
   udtAmountBaseUnits: string; // stringified bigint, stablecoin base units quoted to the buyer
   invoiceAddress: string;
   invoicePaymentHash: string;
-  provider: "paystack" | "stripe";
+  provider: "paystack" | "stripe" | "ckb"; // "ckb": the buyer pays the Fiber invoice from their own wallet
   providerReference?: string; // Paystack reference / Stripe PaymentIntent id
   status: PaymentStatus;
   settlementPaymentHash?: string; // the treasury node's own send_payment hash
   settlementError?: string; // human-readable reason when settlement did not succeed
+  escrow?: Escrow; // present for card/bank payments: funds are held until delivery is confirmed
   createdAt: string;
   updatedAt: string;
+}
+
+/** What a client may see. Strips the preimage and token hash; the delivery code only goes to the authenticated buyer. */
+export type PublicPayment = Omit<Payment, "escrow"> & {
+  escrow?: { holdExpiresAt: string; lockedAt?: string; releasedBy?: Escrow["releasedBy"] };
+  deliveryCode?: string;
+};
+
+export function toPublicPayment(p: Payment, buyerAuthorized = false): PublicPayment {
+  const { escrow, ...rest } = p;
+  if (!escrow) return rest;
+  return {
+    ...rest,
+    escrow: { holdExpiresAt: escrow.holdExpiresAt, lockedAt: escrow.lockedAt, releasedBy: escrow.releasedBy },
+    ...(buyerAuthorized ? { deliveryCode: escrow.deliveryCode } : {}),
+  };
 }
 
 const dbPath = process.env.DATABASE_PATH ?? "./data/payments.json";
@@ -70,6 +104,10 @@ export const PaymentsStore = {
 
   get(id: string): Payment | undefined {
     return load()[id];
+  },
+
+  list(): Payment[] {
+    return Object.values(load());
   },
 
   findByInvoiceHash(paymentHash: string): Payment | undefined {

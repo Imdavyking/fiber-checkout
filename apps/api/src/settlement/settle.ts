@@ -1,5 +1,7 @@
 import { treasuryNode } from "../fiber/nodes.js";
+import { describeNode } from "../fiber/diagnostics.js";
 import { PaymentsStore, type Payment } from "../db/payments.js";
+import { lockInEscrow } from "./escrow.js";
 
 /**
  * Settles a payment over the treasury's pre-funded Fiber channel.
@@ -22,6 +24,9 @@ import { PaymentsStore, type Payment } from "../db/payments.js";
  * not implemented, since a blind retry risks double payment.
  */
 export async function settlePayment(payment: Payment): Promise<Payment | null> {
+  // Card/bank payments carry an escrow: lock the CKB now, release it on delivery.
+  if (payment.escrow) return lockInEscrow(payment);
+
   const claimed = PaymentsStore.transition(payment.id, ["FIAT_CONFIRMED"], "SETTLING");
   if (!claimed) return null;
 
@@ -31,7 +36,7 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
     paymentHash = sent.payment_hash;
   } catch (err) {
     return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLEMENT_FAILED", {
-      settlementError: `send_payment failed before dispatch: ${errorMessage(err)}`,
+      settlementError: `send_payment failed before dispatch: ${errorMessage(err)} | treasury: ${await describeNode(treasuryNode)}`,
     });
   }
 
@@ -44,7 +49,7 @@ export async function settlePayment(payment: Payment): Promise<Payment | null> {
     }
     return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLEMENT_FAILED", {
       settlementPaymentHash: paymentHash,
-      settlementError: "Fiber payment reported Failed",
+      settlementError: `Fiber payment reported Failed | treasury: ${await describeNode(treasuryNode)}`,
     });
   } catch (err) {
     return PaymentsStore.transition(claimed.id, ["SETTLING"], "SETTLEMENT_FAILED", {

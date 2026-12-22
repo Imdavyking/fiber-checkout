@@ -30,7 +30,9 @@ export function Checkout({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const provider: Provider = currency === "NGN" ? "paystack" : "stripe";
+  const [method, setMethod] = useState<"fiat" | "ckb">("fiat");
+  const provider: Provider =
+    method === "ckb" ? "ckb" : currency === "NGN" ? "paystack" : "stripe";
 
   function selectCurrency(next: "NGN" | "USD") {
     setCurrency(next);
@@ -54,8 +56,16 @@ export function Checkout({
       });
 
       sessionStorage.setItem("paymentId", result.paymentId);
+      if (result.buyerToken) sessionStorage.setItem(`buyerToken:${result.paymentId}`, result.buyerToken);
 
       setCkbEstimate(result.ckb);
+
+      if (result.provider === "ckb") {
+        // Buyer pays the invoice from their own Fiber wallet; the status page shows it.
+        onStarted(result.paymentId);
+        setLoading(false);
+        return;
+      }
 
       if (result.provider === "paystack") {
         onStarted(result.paymentId);
@@ -71,7 +81,16 @@ export function Checkout({
   }
 
   return (
-    <div className="card">
+    <div
+      style={{
+        display: "flex",
+        minHeight: "100vh",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <div className="card">
       <h1>Checkout</h1>
       <p className="subtitle">
         Pay with card or bank, settled to the merchant on Fiber.
@@ -108,13 +127,28 @@ export function Checkout({
           className={`provider-btn ${currency === "NGN" ? "active" : ""}`}
           onClick={() => selectCurrency("NGN")}
         >
-          NGN · Paystack
+          NGN
         </button>
         <button
           className={`provider-btn ${currency === "USD" ? "active" : ""}`}
           onClick={() => selectCurrency("USD")}
         >
-          USD · Stripe
+          USD
+        </button>
+      </div>
+
+      <div className="provider-row">
+        <button
+          className={`provider-btn ${method === "fiat" ? "active" : ""}`}
+          onClick={() => setMethod("fiat")}
+        >
+          Card or bank
+        </button>
+        <button
+          className={`provider-btn ${method === "ckb" ? "active" : ""}`}
+          onClick={() => setMethod("ckb")}
+        >
+          Pay in CKB (Fiber wallet)
         </button>
       </div>
 
@@ -129,6 +163,7 @@ export function Checkout({
       </button>
 
       {error && <p className="error">{error}</p>}
+      </div>
     </div>
   );
 }
